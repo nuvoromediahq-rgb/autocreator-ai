@@ -16,5 +16,9 @@ services:
         sync: false
       - key: INSTAGRAM_CLIENT_SECRET
         sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: PUBLIC_VIDEO_BASE_URL
+        sync: false
 # NOTE: Render free tier sleeps when idle and its disk is ephemeral:
 # SQLite DB + rendered videos are lost on redeploy/restart. See README limits.

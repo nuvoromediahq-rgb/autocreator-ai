@@ -99,3 +99,15 @@ frontend/  index.html · styles.css · app.js   (no build step, mobile + dark/li
 .github/workflows/  daily-research.yml · video-processing.yml · publish.yml
 Dockerfile · render.yaml · requirements.txt · .env.example
 ```
+
+## Autopilot (AI social media manager)
+- Automation Settings page: daily autopilot toggle, publish time (IST), niche,
+  language, YouTube privacy, auto comment replies, "Run autopilot now".
+- Daily flow: research -> fresh idea (never repeats) -> script -> 720p render ->
+  SEO title/description/tags/hashtags -> publish queue. Comment replies every 30 min.
+- YouTube scope now includes youtube.force-ssl (comment replies): reconnect the
+  channel once after upgrading. Access tokens auto-refresh.
+- Public uploads stay private until Google completes a YouTube API audit of your app.
+- Set MONGODB_URI (free MongoDB Atlas) on the host so connected accounts, settings
+  and autopilot state survive restarts/redeploys on ephemeral free hosting.
+  Database name defaults to `autocreator` (override with MONGODB_DB).

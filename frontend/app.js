@@ -127,7 +127,9 @@ async function render(prefill=""){
     <p><a href="${esc(p.url)}" target="_blank">${esc(p.url)}</a></p>
     <p class="muted">${esc(p.published_at)}</p></div>`).join("")||'<div class="card">Nothing published yet.</div>'}</div>`}
   else if(current==="Analytics"){const d=await api("/api/analytics");
-    c.innerHTML=`<div class="card"><pre>${esc(JSON.stringify(d,null,2))}</pre></div>`}
+    const y=await api("/api/analytics/youtube").catch(e=>({error:e.message}));
+    c.innerHTML=`<div class="card"><h3>▶️ YouTube channel</h3><pre>${esc(JSON.stringify(y,null,2))}</pre></div>
+    <div class="card"><h3>System counts</h3><pre>${esc(JSON.stringify(d,null,2))}</pre></div>`}
   else if(current==="Account Connections"){const d=await api("/api/accounts");
     c.innerHTML=`<p class="muted">Connect BRAND-NEW accounts only. The login screen always asks you to
     pick an account — old accounts/tokens are never reused. Disconnect deletes stored tokens.</p>
@@ -145,25 +147,50 @@ GOOGLE_CLIENT_ID=      (Google Cloud → YouTube Data API v3 → OAuth client)
 GOOGLE_CLIENT_SECRET=
 INSTAGRAM_CLIENT_ID=   (Meta for Developers → Instagram API with Instagram login)
 INSTAGRAM_CLIENT_SECRET=
-PUBLIC_VIDEO_BASE_URL=https://your-site</pre>
+PUBLIC_VIDEO_BASE_URL=https://your-site
+MONGODB_URI=           (free MongoDB Atlas - keeps accounts connected across restarts)</pre>
     <p class="muted">Locally: copy .env.example to .env and fill it. On hosting/GitHub: use
     Environment Variables / Secrets. Never commit real keys.</p></div>
     <div class="card"><h3>Instagram note</h3><p class="muted">Publishing needs an Instagram
     Professional (Business/Creator) account and your own Meta app. Public use needs Meta App Review —
     see README. Nothing is faked: until connected, posts stay queued.</p></div>`}
   else if(current==="Automation Settings"){const s=await api("/api/settings");
+    const st=await api("/api/autopilot/status");
     const logs=await api("/api/logs");
-    c.innerHTML=`<div class="card">
-    ${[["automation_enabled","Automation on (scheduler + publishing queue)"],
-       ["daily_research","Daily research while server runs"]].map(([k,label])=>
-      `<label><input type="checkbox" id="${k}" style="width:auto" ${(s[k]??"1")==="1"?"checked":""}> ${label}</label><br>`).join("")}
+    const chk=(k,label)=>`<label><input type="checkbox" id="${k}" style="width:auto" ${(s[k]??"1")==="1"?"checked":""}> ${label}</label><br>`;
+    c.innerHTML=`<div class="card"><h3>🤖 Autopilot — AI social media manager</h3>
+    <p class="muted">Daily: research → script → Hindi voice video → SEO title/description/tags → publish.
+    Comment replies run every 30 minutes. Persistence: <b>${esc(st.persistence)}</b>
+    ${st.persistence!=="mongodb"?"(set MONGODB_URI so the connection survives restarts)":"✓"}</p>
+    ${chk("automation_enabled","Automation on (scheduler + publishing queue)")}
+    ${chk("daily_research","Daily research while server runs")}
+    ${chk("autopilot_enabled","Daily autopilot video + publish")}
+    ${chk("comment_reply_enabled","Auto-reply to YouTube comments")}
+    <label>Daily publish time (IST)</label><input id="autopilot_time" value="${esc(s.autopilot_time||"10:00")}">
+    <label>Niche / topic style</label><input id="autopilot_niche" value="${esc(s.autopilot_niche||"")}">
+    <label>Language</label><select id="autopilot_language">
+      <option value="hi" ${s.autopilot_language==="hi"?"selected":""}>Hindi</option>
+      <option value="en" ${s.autopilot_language==="en"?"selected":""}>English</option></select>
+    <label>YouTube privacy</label><select id="youtube_privacy">
+      ${["private","unlisted","public"].map(v=>`<option value="${v}" ${s.youtube_privacy===v?"selected":""}>${v}</option>`).join("")}</select>
+    <p class="muted">Public uploads stay private until Google verifies your app (YouTube API audit).</p>
     <button class="btn" id="save">Save settings</button><span id="msg"></span>
+    <button class="btn" id="runauto">▶ Run autopilot now</button>
+    <button class="btn ghost" id="runcomments">💬 Reply to comments now</button>
+    <pre id="out">${esc(JSON.stringify(st,null,2))}</pre>
     <p class="muted">When your phone/laptop is OFF, automation only continues on a hosted server or
-    GitHub Actions (see README). A local server stops when the computer sleeps.</p></div>
+    GitHub Actions (see README). Free hosting sleeps when idle — the daily run happens when it wakes.</p></div>
     <h2>Automation logs</h2>${logList(logs)}`;
-    $("#save").onclick=async()=>{for(const k of["automation_enabled","daily_research"])
-      await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:$("#"+k).checked?"1":"0"})});
-      $("#msg").textContent=" Saved ✓"}}
+    $("#save").onclick=async()=>{
+      for(const k of["automation_enabled","daily_research","autopilot_enabled","comment_reply_enabled"])
+        await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:$("#"+k).checked?"1":"0"})});
+      for(const k of["autopilot_time","autopilot_niche","autopilot_language","youtube_privacy"])
+        await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:$("#"+k).value})});
+      $("#msg").textContent=" Saved ✓"};
+    $("#runauto").onclick=async()=>{$("#out").textContent="Autopilot running (render takes ~2 min)…";
+      $("#out").textContent=JSON.stringify(await api("/api/autopilot/run",{method:"POST"}),null,2)};
+    $("#runcomments").onclick=async()=>{$("#out").textContent="Checking comments…";
+      $("#out").textContent=JSON.stringify(await api("/api/comments/run",{method:"POST"}),null,2)}}
   }catch(e){c.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`}
 }
 function logList(logs){return `<div class="card">${logs.map(l=>

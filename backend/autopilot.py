@@ -1,0 +1,178 @@
+"""Autopilot: the AI social-media manager.
+Daily: research -> pick fresh idea -> script -> render -> SEO pack -> publish.
+Plus: auto comment replies and channel analytics. YouTube + Instagram only."""
+import asyncio, datetime, json
+import httpx
+from . import db, research, script_gen, seo
+from . import video as video_mod
+from .oauth import fresh_token, _account
+from .publish import schedule, run_queue
+
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+DEFAULTS = {
+    "automation_enabled": "1", "daily_research": "1",
+    "autopilot_enabled": "1", "autopilot_time": "10:00",
+    "autopilot_niche": "interesting facts education",
+    "autopilot_language": "hi", "autopilot_format": "short",
+    "youtube_privacy": "private", "comment_reply_enabled": "1",
+}
+
+def setting(k):
+    return db.get_setting(k, DEFAULTS.get(k, ""))
+
+def status():
+    return {"enabled": setting("autopilot_enabled") == "1",
+            "time_ist": setting("autopilot_time"),
+            "niche": setting("autopilot_niche"),
+            "language": setting("autopilot_language"),
+            "format": setting("autopilot_format"),
+            "youtube_privacy": setting("youtube_privacy"),
+            "comment_reply": setting("comment_reply_enabled") == "1",
+            "last_run_day": db.kv_get("autopilot_last_day"),
+            "last_result": db.kv_get("autopilot_last_result"),
+            "persistence": db.persistence()}
+
+def _pick_idea():
+    used = db.kv_get("autopilot_used_ideas") or []
+    if isinstance(used, str):
+        try: used = json.loads(used)
+        except Exception: used = []
+    ideas = db.rows("""SELECT * FROM ideas WHERE platform='youtube'
+        ORDER BY CASE category WHEN 'trending' THEN 0 WHEN 'facts' THEN 1
+        WHEN 'education' THEN 2 WHEN 'documentary' THEN 3 ELSE 4 END, id DESC LIMIT 100""")
+    for i in ideas:
+        if i["title"] not in used:
+            return i, used
+    return (ideas[0] if ideas else None), used
+
+async def run_autopilot(force=False):
+    today = datetime.datetime.now(IST).date().isoformat()
+    if not force:
+        if setting("autopilot_enabled") != "1":
+            return {"result": "skipped: autopilot off"}
+        if db.kv_get("autopilot_last_day") == today:
+            return {"result": "skipped: already ran today"}
+        hh, mm = (setting("autopilot_time") or "10:00").split(":")
+        due = datetime.datetime.now(IST).replace(hour=int(hh), minute=int(mm),
+                                                 second=0, microsecond=0)
+        if datetime.datetime.now(IST) < due:
+            return {"result": f"waiting: daily run at {setting('autopilot_time')} IST"}
+        acct = _account("youtube")
+        if not acct or acct.get("status") != "connected":
+            return {"result": "waiting: YouTube not connected"}
+    db.kv_set("autopilot_last_day", today)
+    db.log("info", "autopilot", "Daily autopilot started")
+    try:
+        await asyncio.to_thread(research.run_research)
+        idea, used = _pick_idea()
+        if not idea:
+            raise RuntimeError("no ideas available after research")
+        lang, fmt = setting("autopilot_language"), setting("autopilot_format")
+        script = script_gen.generate(idea["title"], lang, fmt, idea.get("summary") or "")
+        video = await asyncio.to_thread(video_mod.render_video, script, fmt, lang, True)
+        pack = seo.make_seo(idea["title"], idea.get("summary") or "", lang,
+                            setting("autopilot_niche"), fmt)
+        when = (datetime.datetime.now(datetime.timezone.utc)
+                - datetime.timedelta(minutes=1)).isoformat()
+        sch = schedule(video["id"], "youtube", pack["title"], pack["description"],
+                       when, tags=",".join(pack["tags"]))
+        results = await run_queue()
+        used.append(idea["title"])
+        db.kv_set("autopilot_used_ideas", json.dumps(used[-200:]))
+        out = {"result": "done", "idea": idea["title"], "video_id": video["id"],
+               "seo_title": pack["title"], "tags": pack["tags"],
+               "schedule": sch, "publish": results}
+        db.kv_set("autopilot_last_result", json.dumps(out)[:1500])
+        db.log("info", "autopilot", f"Daily autopilot done: {idea['title']} -> {results}")
+        return out
+    except Exception as e:
+        db.kv_set("autopilot_last_result", f"failed: {e}"[:1500])
+        db.log("error", "autopilot", f"Daily autopilot failed: {e}")
+        return {"result": "failed", "error": str(e)[:500]}
+
+REPLIES_HI = [
+    "Dhanyavaad dost! 🙏 Aisi aur videos roz aayengi, subscribe kar lo 🔔",
+    "Bahut badhiya sawal! Agli video me ispar bhi baat karenge. Comment ke liye shukriya ❤️",
+    "Khushi hui ki video pasand aayi! Agla topic kya ho, batao 👇",
+]
+REPLIES_EN = [
+    "Thanks for watching! 🙏 New videos every day, subscribe 🔔",
+    "Great question! We will cover it in a coming video. Thanks for commenting ❤️",
+    "Glad you liked it! Tell us the next topic 👇",
+]
+
+async def run_comment_replies(limit=5):
+    if setting("comment_reply_enabled") != "1":
+        return {"result": "skipped: comment replies off"}
+    token = await fresh_token("youtube")
+    acct = _account("youtube")
+    if not token or not acct:
+        return {"result": "skipped: YouTube not connected"}
+    replied = db.kv_get("replied_comment_ids") or []
+    if isinstance(replied, str):
+        try: replied = json.loads(replied)
+        except Exception: replied = []
+    done = []
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get("https://www.googleapis.com/youtube/v3/commentThreads",
+                        params={"part": "snippet",
+                                "allThreadsRelatedToChannelId": acct["account_id"],
+                                "maxResults": 20, "order": "time"},
+                        headers={"Authorization": f"Bearer {token}"})
+        if r.status_code == 403:
+            msg = ("comment reply needs the youtube.force-ssl permission - "
+                   "disconnect and reconnect the channel once")
+            db.log("warn", "comments", msg)
+            return {"result": "blocked", "error": msg}
+        r.raise_for_status()
+        for item in r.json().get("items", []):
+            if len(done) >= limit: break
+            top = item["snippet"]["topLevelComment"]
+            cid = top["id"]
+            author_channel = (top["snippet"].get("authorChannelId") or {}).get("value")
+            if cid in replied or author_channel == acct["account_id"]:
+                continue
+            pool = REPLIES_HI if setting("autopilot_language") == "hi" else REPLIES_EN
+            text = pool[len(replied) % len(pool)]
+            rr = await c.post("https://www.googleapis.com/youtube/v3/comments",
+                              params={"part": "snippet"},
+                              headers={"Authorization": f"Bearer {token}"},
+                              json={"snippet": {"parentId": cid, "textOriginal": text}})
+            if rr.status_code in (200, 201):
+                replied.append(cid); done.append(cid)
+                db.log("info", "comments", f"Replied to comment {cid}")
+            else:
+                db.log("error", "comments", f"Reply failed {rr.status_code}: {rr.text[:200]}")
+                break
+    db.kv_set("replied_comment_ids", json.dumps(replied[-500:]))
+    return {"result": "done", "replied": len(done)}
+
+async def youtube_analytics():
+    token = await fresh_token("youtube")
+    if not token:
+        return {"connected": False, "note": "YouTube not connected"}
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get("https://www.googleapis.com/youtube/v3/channels",
+                        params={"part": "snippet,statistics", "mine": "true"},
+                        headers={"Authorization": f"Bearer {token}"})
+        r.raise_for_status()
+        items = r.json().get("items", [])
+        channel = items[0] if items else {}
+        pub = db.rows("SELECT external_id,url,published_at FROM published "
+                      "WHERE platform='youtube' ORDER BY id DESC LIMIT 20")
+        videos = []
+        if pub:
+            vr = await c.get("https://www.googleapis.com/youtube/v3/videos",
+                             params={"part": "snippet,statistics",
+                                     "id": ",".join(p["external_id"] for p in pub)},
+                             headers={"Authorization": f"Bearer {token}"})
+            if vr.status_code == 200:
+                for v in vr.json().get("items", []):
+                    videos.append({"id": v["id"], "title": v["snippet"]["title"],
+                                   "url": f"https://youtu.be/{v['id']}",
+                                   "statistics": v.get("statistics", {})})
+    return {"connected": True,
+            "channel": {"name": (channel.get("snippet") or {}).get("title"),
+                        "statistics": channel.get("statistics", {})},
+            "videos": videos}

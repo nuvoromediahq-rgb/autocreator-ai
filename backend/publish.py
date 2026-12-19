@@ -3,24 +3,28 @@ with a clear status - success is never faked. Idempotency key prevents duplicate
 import os, hashlib, asyncio
 import httpx
 from . import db
-from .oauth import get_token
+from .oauth import get_token, fresh_token
 
-def schedule(video_id, platform, title, description, when):
+def schedule(video_id, platform, title, description, when, tags=''):
     key = hashlib.sha256(f"{video_id}:{platform}:{title}".encode()).hexdigest()
     try:
-        sid = db.execute("""INSERT INTO scheduled_posts(video_id,platform,title,description,scheduled_at,idempotency_key,created_at)
-                            VALUES(?,?,?,?,?,?,?)""", (video_id, platform, title, description, when, key, db.now()))
+        db.init()
+        sid = db.execute("""INSERT INTO scheduled_posts(video_id,platform,title,description,scheduled_at,idempotency_key,created_at,tags)
+                            VALUES(?,?,?,?,?,?,?,?)""", (video_id, platform, title, description, when, key, db.now(), tags))
         return {"id": sid, "status": "queued", "idempotency_key": key}
     except Exception:
         existing = db.one("SELECT id,status FROM scheduled_posts WHERE idempotency_key=?", (key,))
         return {"id": existing["id"], "status": existing["status"], "duplicate_prevented": True}
 
 async def publish_youtube(post, video):
-    token = get_token("youtube")
+    token = await fresh_token("youtube")
     if not token: raise RuntimeError("YouTube not connected - connect a new account first")
+    privacy = db.get_setting("youtube_privacy", "private")
+    if privacy not in ("private", "unlisted", "public"): privacy = "private"
+    tags = [t.strip() for t in (post.get("tags") or "").split(",") if t.strip()]
     meta = {"snippet": {"title": post["title"][:100], "description": post["description"] or "",
-                        "categoryId": "27"},
-            "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False}}
+                        "tags": tags, "categoryId": "27"},
+            "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}}
     async with httpx.AsyncClient(timeout=600) as c:
         r = await c.post("https://www.googleapis.com/upload/youtube/v3/videos",
                          params={"uploadType": "resumable", "part": "snippet,status"},
@@ -35,7 +39,7 @@ async def publish_youtube(post, video):
     return vid, f"https://youtu.be/{vid}"
 
 async def publish_instagram(post, video):
-    token = get_token("instagram")
+    token = await fresh_token("instagram")
     if not token: raise RuntimeError("Instagram not connected - connect a new Professional account first")
     public_url = os.environ.get("PUBLIC_VIDEO_BASE_URL", "").rstrip("/")
     if not public_url:

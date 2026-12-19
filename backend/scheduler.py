@@ -1,15 +1,23 @@
 """Simple asyncio scheduler (no extra deps). Runs while the server process is alive.
-For phone/laptop-off automation use GitHub Actions workflows or a hosted server - see README."""
-import asyncio, datetime
+Daily autopilot (research->video->SEO->publish), publishing queue, comment replies.
+Note: free hosts sleep when idle; the autopilot runs when the server next wakes
+after its scheduled time, and the day-guard prevents duplicates."""
+import asyncio, datetime, time
 from . import db
 
 async def loop():
     last_research_day = None
+    last_comments = 0.0
     while True:
         try:
             if db.get_setting("automation_enabled", "1") == "1":
                 from .publish import run_queue
                 await run_queue()
+                from .autopilot import run_autopilot, run_comment_replies
+                await run_autopilot()
+                if time.time() - last_comments > 1800:
+                    last_comments = time.time()
+                    await run_comment_replies()
                 today = datetime.date.today().isoformat()
                 if db.get_setting("daily_research", "1") == "1" and last_research_day != today:
                     last_research_day = today

@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,11 +27,12 @@ class ScriptIn(BaseModel): title: str; language: str = "hi"; format: str = "shor
 class VideoIn(BaseModel): script_id: int = 0; title: str = ""; language: str = "hi"; format: str = "short"; burn_subtitles: bool = True
 class VoiceIn(BaseModel): text: str; language: str = "hi"
 class ThumbIn(BaseModel): title: str; format: str = "short"
-class ScheduleIn(BaseModel): video_id: int; platform: str; title: str; description: str = ""; scheduled_at: str
+class ScheduleIn(BaseModel): video_id: int; platform: str; title: str; description: str = ""; scheduled_at: str; tags: str = ""
 class SettingIn(BaseModel): key: str; value: str
 
 @app.get("/api/health")
-def health(): return {"status": "ok", "app": "AutoCreator AI", "platforms": ["youtube", "instagram"]}
+def health(): return {"status": "ok", "app": "AutoCreator AI", "platforms": ["youtube", "instagram"],
+                       "persistence": db.persistence()}
 
 @app.get("/api/overview")
 def overview():
@@ -123,7 +124,7 @@ def schedule_list(): return db.rows("SELECT * FROM scheduled_posts ORDER BY sche
 @app.post("/api/schedule")
 def schedule_create(s: ScheduleIn):
     if s.platform not in ("youtube", "instagram"): raise HTTPException(400, "Only youtube or instagram")
-    return publish.schedule(s.video_id, s.platform, s.title, s.description, s.scheduled_at)
+    return publish.schedule(s.video_id, s.platform, s.title, s.description, s.scheduled_at, tags=s.tags)
 
 @app.delete("/api/schedule/{sid}")
 def schedule_delete(sid: int):
@@ -180,8 +181,28 @@ async def disconnect(platform: str):
     if platform not in ("youtube", "instagram"): raise HTTPException(400, "unknown platform")
     return await oauth.disconnect(platform)
 
+class SeoIn(BaseModel):
+    title: str; summary: str = ""; language: str = "hi"; niche: str = ""; format: str = "short"
+
+@app.post("/api/seo/generate")
+def seo_generate(s: SeoIn):
+    return seo.make_seo(s.title, s.summary, s.language, s.niche, s.format)
+
+@app.get("/api/autopilot/status")
+def autopilot_status(): return autopilot.status()
+
+@app.post("/api/autopilot/run")
+async def autopilot_run(): return await autopilot.run_autopilot(force=True)
+
+@app.post("/api/comments/run")
+async def comments_run(): return await autopilot.run_comment_replies()
+
+@app.get("/api/analytics/youtube")
+async def analytics_youtube(): return await autopilot.youtube_analytics()
+
 @app.get("/api/settings")
-def settings(): return {r["key"]: r["value"] for r in db.rows("SELECT * FROM settings")}
+def settings():
+    out = dict(autopilot.DEFAULTS); out.update(db.all_settings()); return out
 
 @app.post("/api/settings")
 def set_setting(s: SettingIn):
