@@ -1,0 +1,90 @@
+"""Official-API publishing. If an account is not connected the job stays queued
+with a clear status - success is never faked. Idempotency key prevents duplicates."""
+import os, hashlib, asyncio
+import httpx
+from . import db
+from .oauth import get_token
+
+def schedule(video_id, platform, title, description, when):
+    key = hashlib.sha256(f"{video_id}:{platform}:{title}".encode()).hexdigest()
+    try:
+        sid = db.execute("""INSERT INTO scheduled_posts(video_id,platform,title,description,scheduled_at,idempotency_key,created_at)
+                            VALUES(?,?,?,?,?,?,?)""", (video_id, platform, title, description, when, key, db.now()))
+        return {"id": sid, "status": "queued", "idempotency_key": key}
+    except Exception:
+        existing = db.one("SELECT id,status FROM scheduled_posts WHERE idempotency_key=?", (key,))
+        return {"id": existing["id"], "status": existing["status"], "duplicate_prevented": True}
+
+async def publish_youtube(post, video):
+    token = get_token("youtube")
+    if not token: raise RuntimeError("YouTube not connected - connect a new account first")
+    meta = {"snippet": {"title": post["title"][:100], "description": post["description"] or "",
+                        "categoryId": "27"},
+            "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False}}
+    async with httpx.AsyncClient(timeout=600) as c:
+        r = await c.post("https://www.googleapis.com/upload/youtube/v3/videos",
+                         params={"uploadType": "resumable", "part": "snippet,status"},
+                         headers={"Authorization": f"Bearer {token}",
+                                  "X-Upload-Content-Type": "video/mp4",
+                                  "X-Upload-Content-Length": str(os.path.getsize(video["file_path"]))},
+                         json=meta)
+        r.raise_for_status(); upload_url = r.headers["Location"]
+        with open(video["file_path"], "rb") as f: data = f.read()
+        r2 = await c.put(upload_url, content=data, headers={"Content-Type": "video/mp4"})
+        r2.raise_for_status(); vid = r2.json()["id"]
+    return vid, f"https://youtu.be/{vid}"
+
+async def publish_instagram(post, video):
+    token = get_token("instagram")
+    if not token: raise RuntimeError("Instagram not connected - connect a new Professional account first")
+    public_url = os.environ.get("PUBLIC_VIDEO_BASE_URL", "").rstrip("/")
+    if not public_url:
+        raise RuntimeError("Instagram API needs the video at a PUBLIC https URL. "
+                           "Set PUBLIC_VIDEO_BASE_URL to your deployed site URL (video must be reachable).")
+    acct = db.one("SELECT account_id FROM accounts WHERE platform='instagram'")
+    ig_id = acct["account_id"]; fname = os.path.basename(video["file_path"])
+    async with httpx.AsyncClient(timeout=120) as c:
+        r = await c.post(f"https://graph.instagram.com/v21.0/{ig_id}/media",
+                         data={"media_type": "REELS", "video_url": f"{public_url}/output/{fname}",
+                               "caption": f"{post['title']}\n{post['description'] or ''}",
+                               "access_token": token})
+        r.raise_for_status(); container = r.json()["id"]
+        for _ in range(30):  # wait for processing
+            s = await c.get(f"https://graph.instagram.com/v21.0/{container}",
+                            params={"fields": "status_code", "access_token": token})
+            if s.json().get("status_code") == "FINISHED": break
+            await asyncio.sleep(10)
+        r2 = await c.post(f"https://graph.instagram.com/v21.0/{ig_id}/media_publish",
+                          data={"creation_id": container, "access_token": token})
+        r2.raise_for_status(); mid = r2.json()["id"]
+    return mid, f"https://www.instagram.com/reel/{mid}/"
+
+async def run_queue():
+    db.init(); results = []
+    due = db.rows("SELECT * FROM scheduled_posts WHERE status IN ('queued','failed') AND attempts<3 AND scheduled_at<=? ORDER BY scheduled_at",
+                  (db.now(),))
+    for post in due:
+        video = db.one("SELECT * FROM videos WHERE id=?", (post["video_id"],))
+        if not video or video["status"] != "ready" or not video["file_path"] or not os.path.exists(video["file_path"]):
+            results.append({"id": post["id"], "result": "waiting: video not ready"}); continue
+        if not get_token(post["platform"]):
+            db.execute("UPDATE scheduled_posts SET last_error=? WHERE id=?",
+                       (f"{post['platform']} not connected - job stays queued", post["id"]))
+            results.append({"id": post["id"], "result": "queued: account not connected"}); continue
+        db.execute("UPDATE scheduled_posts SET status='publishing',attempts=attempts+1 WHERE id=?", (post["id"],))
+        try:
+            fn = publish_youtube if post["platform"] == "youtube" else publish_instagram
+            ext_id, url = await fn(post, video)
+            db.execute("UPDATE scheduled_posts SET status='published',last_error=NULL WHERE id=?", (post["id"],))
+            db.execute("INSERT INTO published(scheduled_id,platform,external_id,url,published_at) VALUES(?,?,?,?,?)",
+                       (post["id"], post["platform"], ext_id, url, db.now()))
+            db.log("info", "publish", f"Post #{post['id']} published to {post['platform']}: {url}")
+            results.append({"id": post["id"], "result": "published", "url": url})
+        except Exception as e:
+            db.execute("UPDATE scheduled_posts SET status='failed',last_error=? WHERE id=?", (str(e)[:500], post["id"]))
+            db.log("error", "publish", f"Post #{post['id']} failed: {e}")
+            results.append({"id": post["id"], "result": "failed", "error": str(e)[:300]})
+    return results
+
+if __name__ == "__main__":
+    print(asyncio.run(run_queue()))

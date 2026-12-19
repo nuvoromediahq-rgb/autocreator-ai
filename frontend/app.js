@@ -1,0 +1,181 @@
+const $=s=>document.querySelector(s);
+const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
+  const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SECTIONS=["Overview","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
+"Script Generator","AI Video Generator","AI Voice Generator","Subtitle Generator","Video Editor",
+"Thumbnail Generator","Content Calendar","Scheduled Posts","Published Videos","Analytics",
+"Account Connections","Automation Settings"];
+let current="Overview";
+$("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${s}</button>`).join("");
+$("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
+  $("#sidebar").classList.remove("open")}};
+$("#menuBtn").onclick=()=>$("#sidebar").classList.toggle("open");
+$("#themeBtn").onclick=()=>{const h=document.documentElement;
+  h.dataset.theme=h.dataset.theme==="dark"?"light":"dark";localStorage.theme=h.dataset.theme};
+if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme;
+
+const ideaCards=list=>list.length?`<div class="grid">${list.map(i=>`<div class="card">
+  <span class="badge">${esc(i.platform)}</span> <span class="badge">${esc(i.category)}</span>
+  <h3>${esc(i.title)}</h3><p class="muted">${esc(i.summary)}</p>
+  ${i.source_url?`<a href="${esc(i.source_url)}" target="_blank">Source: ${esc(i.source_name)}</a>`:`<p class="muted">Source: ${esc(i.source_name)}</p>`}
+  <button class="btn" onclick="makeScript('${esc(i.title).replace(/'/g,"\\'")}')">Make script</button></div>`).join("")}</div>`
+  :`<div class="card">No ideas yet. Run AI Research first.</div>`;
+window.makeScript=async t=>{current="Script Generator";render(t)};
+
+async function render(prefill=""){
+  $("#pageTitle").textContent=current;
+  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.s===current));
+  const c=$("#content"); c.innerHTML=`<div class="card">Loading…</div>`;
+  try{
+  if(current==="Overview"){const d=await api("/api/overview");
+    c.innerHTML=`<div class="grid">${[["Ideas",d.ideas],["Scripts",d.scripts],["Videos ready",d.videos_ready],
+      ["Scheduled",d.scheduled],["Published",d.published]].map(([k,v])=>
+      `<div class="card"><div class="big">${v}</div><div class="muted">${k}</div></div>`).join("")}</div>
+      <h2>Accounts</h2><div class="grid">${d.accounts.map(a=>`<div class="card"><h3>${a.platform}</h3>
+      <p>${a.account_name?esc(a.account_name):"Not connected"} · <b>${a.status}</b></p></div>`).join("")}</div>
+      <h2>Automation activity</h2>${logList(d.recent_logs)}`}
+  else if(current==="AI Research"){
+    c.innerHTML=`<div class="card"><p>Free sources: Google Trends RSS + Wikipedia. No API key.
+      Duplicates are skipped automatically. Every idea keeps its source link for fact-checking.</p>
+      <button class="btn" id="run">▶ Run research now</button><pre id="out"></pre></div>
+      <h2>Latest ideas</h2><div id="list"></div>`;
+    $("#list").innerHTML=ideaCards(await api("/api/ideas"));
+    $("#run").onclick=async()=>{$("#out").textContent="Researching…";
+      $("#out").textContent=JSON.stringify(await api("/api/research/run",{method:"POST"}),null,2);
+      $("#list").innerHTML=ideaCards(await api("/api/ideas"))}}
+  else if(current==="Trending Topics") c.innerHTML=ideaCards(await api("/api/trending"));
+  else if(current==="YouTube Ideas") c.innerHTML=ideaCards(await api("/api/ideas?platform=youtube"));
+  else if(current==="Instagram Ideas") c.innerHTML=ideaCards(await api("/api/ideas?platform=instagram"));
+  else if(current==="Script Generator"){
+    c.innerHTML=`<div class="card"><label>Topic / title</label><input id="t" value="${esc(prefill)}">
+    <label>Language</label><select id="lang"><option value="hi">Hindi</option><option value="en">English</option></select>
+    <label>Format</label><select id="fmt"><option value="short">Short / Reel 9:16</option>
+    <option value="long">Long documentary 16:9</option></select>
+    <button class="btn" id="go">Generate script</button><pre id="out"></pre>
+    <button class="btn" id="vid" style="display:none">🎬 Render video from this script</button></div>`;
+    let sid=null;
+    $("#go").onclick=async()=>{const d=await api("/api/scripts/generate",{method:"POST",
+      body:JSON.stringify({title:$("#t").value,language:$("#lang").value,format:$("#fmt").value})});
+      sid=d.id;$("#out").textContent=d.scenes.map(s=>`Scene ${s.n} (${s.duration_sec}s)\nVisual: ${s.visual}\nNarration: ${s.narration}`).join("\n\n");
+      $("#vid").style.display="inline-block"};
+    $("#vid").onclick=async()=>{$("#out").textContent="Rendering with FFmpeg… (can take a minute)";
+      const d=await api("/api/videos/generate",{method:"POST",body:JSON.stringify({script_id:sid,
+        language:$("#lang").value,format:$("#fmt").value})});
+      $("#out").innerHTML=`Done: ${d.duration_sec.toFixed(1)}s, voice_ok=${d.voice_ok}\n<a href="/output/video${d.id}.mp4" target="_blank">Open video</a>`}}
+  else if(current==="AI Video Generator"||current==="Video Editor"){
+    const vids=await api("/api/videos");
+    c.innerHTML=`<div class="card"><label>New video topic</label><input id="t" placeholder="e.g. Why is the sky blue?">
+    <label>Format</label><select id="fmt"><option value="short">YouTube Short 9:16</option>
+    <option value="reel">Instagram Reel 9:16</option><option value="long">YouTube long 16:9</option></select>
+    <label>Language</label><select id="lang"><option value="hi">Hindi voice</option><option value="en">English voice</option></select>
+    <label><input type="checkbox" id="subs" checked style="width:auto"> Burn subtitles into video</label><br>
+    <button class="btn" id="go">🎬 Generate + render video</button><pre id="out"></pre></div>
+    <div class="card"><h3>Reference video style</h3><p class="muted">Upload a reference to extract
+    duration/resolution/fps/colors only — content is never copied.</p>
+    <input type="file" id="ref" accept="video/*"><button class="btn ghost" id="refBtn">Analyse style</button>
+    <pre id="refOut"></pre></div>
+    <h2>Your videos</h2><div class="grid">${vids.map(v=>`<div class="card"><h3>${esc(v.title)}</h3>
+      <p class="muted">${v.format} · ${v.status} ${v.duration_sec?"· "+v.duration_sec.toFixed(1)+"s":""}</p>
+      ${v.url&&v.status==="ready"?`<video controls src="${v.url}"></video>
+      <button class="btn" onclick="scheduleVideo(${v.id},'${esc(v.title).replace(/'/g,"\\'")}')">Schedule publish</button>`:""}
+      ${v.error?`<p class="muted">${esc(v.error)}</p>`:""}</div>`).join("")||"No videos yet"}</div>`;
+    $("#go").onclick=async()=>{$("#out").textContent="Script → voice → scenes → FFmpeg render…";
+      try{const d=await api("/api/videos/generate",{method:"POST",body:JSON.stringify({title:$("#t").value,
+        format:$("#fmt").value,language:$("#lang").value,burn_subtitles:$("#subs").checked})});
+        $("#out").textContent=`Ready! ${d.width}x${d.height}, ${d.duration_sec.toFixed(1)}s, voice_ok=${d.voice_ok}`;render()}
+      catch(e){$("#out").textContent="Failed: "+e.message}};
+    $("#refBtn").onclick=async()=>{const f=$("#ref").files[0];if(!f)return alert("Choose a file");
+      const fd=new FormData();fd.append("file",f);
+      const r=await fetch("/api/reference/upload",{method:"POST",body:fd});
+      $("#refOut").textContent=JSON.stringify(await r.json(),null,2)}}
+  else if(current==="AI Voice Generator"){
+    c.innerHTML=`<div class="card"><label>Text</label><textarea id="t" rows="4">Namaste doston, aaj ki video mein kuch khaas hai!</textarea>
+    <label>Voice</label><select id="lang"><option value="hi">Hindi female</option><option value="hi-male">Hindi male</option>
+    <option value="en">English (Indian) female</option><option value="en-male">English (Indian) male</option></select>
+    <button class="btn" id="go">Generate voice (free edge-tts)</button><div id="out"></div></div>`;
+    $("#go").onclick=async()=>{const d=await api("/api/voice/generate",{method:"POST",
+      body:JSON.stringify({text:$("#t").value,language:$("#lang").value})});
+      $("#out").innerHTML=`<p>${esc(d.note)}</p><audio controls src="${d.file}"></audio>`}}
+  else if(current==="Subtitle Generator"){
+    c.innerHTML=`<div class="card"><label>Topic</label><input id="t">
+    <label>Language</label><select id="lang"><option value="hi">Hindi</option><option value="en">English</option></select>
+    <button class="btn" id="go">Generate .srt subtitles</button><pre id="out"></pre></div>`;
+    $("#go").onclick=async()=>{const d=await api("/api/subtitles/generate",{method:"POST",
+      body:JSON.stringify({title:$("#t").value,language:$("#lang").value})});
+      $("#out").innerHTML=esc(d.content)+`\n<a href="${d.file}" download>Download .srt</a>`}}
+  else if(current==="Thumbnail Generator"){
+    c.innerHTML=`<div class="card"><label>Title text</label><input id="t">
+    <label>Size</label><select id="fmt"><option value="long">YouTube 1280×720</option>
+    <option value="short">Short/Reel 1080×1920</option></select>
+    <button class="btn" id="go">Generate thumbnail</button><div id="out"></div></div>`;
+    $("#go").onclick=async()=>{const d=await api("/api/thumbnails/generate",{method:"POST",
+      body:JSON.stringify({title:$("#t").value,format:$("#fmt").value})});
+      $("#out").innerHTML=`<img class="thumb" src="${d.file}"><a class="btn" href="${d.file}" download>Download</a>`}}
+  else if(current==="Content Calendar"||current==="Scheduled Posts"){
+    const posts=await api("/api/schedule");
+    c.innerHTML=`<div class="card"><button class="btn" id="runq">▶ Run publishing queue now</button>
+    <pre id="out"></pre></div><div class="grid">${posts.map(p=>`<div class="card">
+    <span class="badge">${p.platform}</span> <span class="badge">${p.status}</span>
+    <h3>${esc(p.title)}</h3><p class="muted">📅 ${esc(p.scheduled_at)} · attempts ${p.attempts}</p>
+    ${p.last_error?`<p class="muted">⚠ ${esc(p.last_error)}</p>`:""}
+    <button class="btn ghost" onclick="delPost(${p.id})">Delete</button></div>`).join("")||"Nothing scheduled"}</div>`;
+    $("#runq").onclick=async()=>{$("#out").textContent=JSON.stringify(
+      await api("/api/publish/run-queue",{method:"POST"}),null,2);setTimeout(render,800)}}
+  else if(current==="Published Videos"){const d=await api("/api/published");
+    c.innerHTML=`<div class="grid">${d.map(p=>`<div class="card"><span class="badge">${p.platform}</span>
+    <p><a href="${esc(p.url)}" target="_blank">${esc(p.url)}</a></p>
+    <p class="muted">${esc(p.published_at)}</p></div>`).join("")||'<div class="card">Nothing published yet.</div>'}</div>`}
+  else if(current==="Analytics"){const d=await api("/api/analytics");
+    c.innerHTML=`<div class="card"><pre>${esc(JSON.stringify(d,null,2))}</pre></div>`}
+  else if(current==="Account Connections"){const d=await api("/api/accounts");
+    c.innerHTML=`<p class="muted">Connect BRAND-NEW accounts only. The login screen always asks you to
+    pick an account — old accounts/tokens are never reused. Disconnect deletes stored tokens.</p>
+    <div class="grid">${d.map(a=>`<div class="card"><h2>${a.platform==="youtube"?"▶️ YouTube":"📸 Instagram"}</h2>
+    <p>Status: <b>${a.status}</b>${a.account_name?" · "+esc(a.account_name):""}</p>
+    ${a.oauth_app_configured===false?`<p class="muted">⚠ Your OAuth app keys are not set yet — see README setup steps.</p>`:""}
+    <a class="btn" href="/api/oauth/${a.platform}/start">Connect new account</a>
+    <button class="btn ghost" onclick="disconnectAcc('${a.platform}')">Disconnect</button></div>`).join("")}</div>
+    <div class="card"><h3>⚙️ Configuration — manual API setup (do this once)</h3>
+    <p class="muted">Everything else works without keys. For publishing, create your OWN free apps
+    and set these environment variables (full click-by-click steps in README):</p>
+    <pre>FERNET_KEY=            (generate, see README)
+APP_BASE_URL=https://your-site
+GOOGLE_CLIENT_ID=      (Google Cloud → YouTube Data API v3 → OAuth client)
+GOOGLE_CLIENT_SECRET=
+INSTAGRAM_CLIENT_ID=   (Meta for Developers → Instagram API with Instagram login)
+INSTAGRAM_CLIENT_SECRET=
+PUBLIC_VIDEO_BASE_URL=https://your-site</pre>
+    <p class="muted">Locally: copy .env.example to .env and fill it. On hosting/GitHub: use
+    Environment Variables / Secrets. Never commit real keys.</p></div>
+    <div class="card"><h3>Instagram note</h3><p class="muted">Publishing needs an Instagram
+    Professional (Business/Creator) account and your own Meta app. Public use needs Meta App Review —
+    see README. Nothing is faked: until connected, posts stay queued.</p></div>`}
+  else if(current==="Automation Settings"){const s=await api("/api/settings");
+    const logs=await api("/api/logs");
+    c.innerHTML=`<div class="card">
+    ${[["automation_enabled","Automation on (scheduler + publishing queue)"],
+       ["daily_research","Daily research while server runs"]].map(([k,label])=>
+      `<label><input type="checkbox" id="${k}" style="width:auto" ${(s[k]??"1")==="1"?"checked":""}> ${label}</label><br>`).join("")}
+    <button class="btn" id="save">Save settings</button><span id="msg"></span>
+    <p class="muted">When your phone/laptop is OFF, automation only continues on a hosted server or
+    GitHub Actions (see README). A local server stops when the computer sleeps.</p></div>
+    <h2>Automation logs</h2>${logList(logs)}`;
+    $("#save").onclick=async()=>{for(const k of["automation_enabled","daily_research"])
+      await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:$("#"+k).checked?"1":"0"})});
+      $("#msg").textContent=" Saved ✓"}}
+  }catch(e){c.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`}
+}
+function logList(logs){return `<div class="card">${logs.map(l=>
+  `<p class="muted">[${esc(l.created_at)}] <b>${esc(l.task)}</b> (${esc(l.level)}): ${esc(l.message)}</p>`).join("")||"No logs yet"}</div>`}
+window.delPost=async id=>{await api("/api/schedule/"+id,{method:"DELETE"});render()};
+window.disconnectAcc=async p=>{if(confirm("Disconnect "+p+"? Stored tokens will be deleted."))
+  {await api(`/api/oauth/${p}/disconnect`,{method:"POST"});render()}};
+window.scheduleVideo=async(id,title)=>{
+  const platform=prompt("Platform: youtube or instagram","youtube"); if(!platform)return;
+  const when=prompt("Publish date-time (ISO, e.g. 2026-12-25T10:00:00+00:00)",
+    new Date(Date.now()+3600e3).toISOString());
+  const d=await api("/api/schedule",{method:"POST",body:JSON.stringify(
+    {video_id:id,platform,title,description:"Made with AutoCreator AI",scheduled_at:when})});
+  alert(d.duplicate_prevented?"Already scheduled (duplicate prevented)":"Scheduled ✓ id "+d.id)};
+render();

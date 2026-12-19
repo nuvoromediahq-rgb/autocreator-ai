@@ -1,0 +1,185 @@
+import os, asyncio, json, shutil
+# Load .env if present (simple parser, no extra dependency)
+_env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+if os.path.exists(_env):
+    for line in open(_env):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1); os.environ.setdefault(k.strip(), v.strip())
+
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from . import db, research, script_gen, video as video_mod, oauth, publish
+from .scheduler import loop as scheduler_loop
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+app = FastAPI(title="AutoCreator AI")
+
+@app.on_event("startup")
+async def startup():
+    db.init(); db.log("info", "server", "AutoCreator AI started")
+    asyncio.create_task(scheduler_loop())
+
+class IdeaIn(BaseModel): title: str; platform: str = "youtube"; category: str = "education"; summary: str = ""
+class ScriptIn(BaseModel): title: str; language: str = "hi"; format: str = "short"; summary: str = ""
+class VideoIn(BaseModel): script_id: int = 0; title: str = ""; language: str = "hi"; format: str = "short"; burn_subtitles: bool = True
+class VoiceIn(BaseModel): text: str; language: str = "hi"
+class ThumbIn(BaseModel): title: str; format: str = "short"
+class ScheduleIn(BaseModel): video_id: int; platform: str; title: str; description: str = ""; scheduled_at: str
+class SettingIn(BaseModel): key: str; value: str
+
+@app.get("/api/health")
+def health(): return {"status": "ok", "app": "AutoCreator AI", "platforms": ["youtube", "instagram"]}
+
+@app.get("/api/overview")
+def overview():
+    db.init()
+    return {"ideas": db.one("SELECT COUNT(*) c FROM ideas")["c"],
+            "scripts": db.one("SELECT COUNT(*) c FROM scripts")["c"],
+            "videos_ready": db.one("SELECT COUNT(*) c FROM videos WHERE status='ready'")["c"],
+            "scheduled": db.one("SELECT COUNT(*) c FROM scheduled_posts WHERE status='queued'")["c"],
+            "published": db.one("SELECT COUNT(*) c FROM published")["c"],
+            "accounts": oauth.accounts_status(),
+            "recent_logs": db.rows("SELECT * FROM automation_logs ORDER BY id DESC LIMIT 10")}
+
+@app.get("/api/ideas")
+def ideas(platform: str = ""):
+    q = "SELECT * FROM ideas" + (" WHERE platform=?" if platform else "") + " ORDER BY id DESC LIMIT 200"
+    return db.rows(q, (platform,) if platform else ())
+
+@app.post("/api/ideas")
+def create_idea(i: IdeaIn):
+    nid = db.add_idea(i.title, i.platform, i.category, i.summary, "", "manual")
+    if nid is None: return {"duplicate_prevented": True, "message": "Same idea already exists"}
+    return {"id": nid}
+
+@app.post("/api/research/run")
+async def research_run(): return await asyncio.to_thread(research.run_research)
+
+@app.get("/api/trending")
+def trending(): return db.rows("SELECT * FROM ideas WHERE category='trending' ORDER BY id DESC LIMIT 50")
+
+@app.post("/api/scripts/generate")
+def gen_script(s: ScriptIn): return script_gen.generate(s.title, s.language, s.format, s.summary)
+
+@app.get("/api/scripts")
+def scripts(): return db.rows("SELECT id,title,language,format,hook,created_at FROM scripts ORDER BY id DESC LIMIT 100")
+
+@app.post("/api/videos/generate")
+async def gen_video(v: VideoIn):
+    if v.script_id:
+        row = db.one("SELECT * FROM scripts WHERE id=?", (v.script_id,))
+        if not row: raise HTTPException(404, "script not found")
+        script = {"id": row["id"], "title": row["title"], "scenes": json.loads(row["scenes_json"]),
+                  "full_text": row["full_text"]}
+    else:
+        script = script_gen.generate(v.title or "Untitled", v.language, v.format)
+    try:
+        return await asyncio.to_thread(video_mod.render_video, script, v.format, v.language, v.burn_subtitles)
+    except Exception as e: raise HTTPException(500, str(e))
+
+@app.get("/api/videos")
+def videos():
+    out = db.rows("SELECT * FROM videos ORDER BY id DESC LIMIT 100")
+    for v in out:
+        if v["file_path"]: v["url"] = "/output/" + os.path.basename(v["file_path"])
+        if v["thumbnail_path"]: v["thumbnail_url"] = "/output/" + os.path.basename(v["thumbnail_path"])
+    return out
+
+@app.post("/api/voice/generate")
+async def gen_voice(v: VoiceIn):
+    os.makedirs(video_mod.OUT, exist_ok=True)
+    path = os.path.join(video_mod.OUT, f"voice_{abs(hash(v.text))%99999}.mp3")
+    ok = await asyncio.to_thread(video_mod.make_voice, v.text, v.language, path)
+    return {"file": "/output/" + os.path.basename(path), "voice_ok": ok,
+            "note": "free TTS voice (edge-tts, gTTS fallback)" if ok else "TTS failed - silent fallback, see logs"}
+
+@app.post("/api/subtitles/generate")
+def gen_subs(s: ScriptIn):
+    script = script_gen.generate(s.title, s.language, s.format, s.summary)
+    os.makedirs(video_mod.OUT, exist_ok=True)
+    path = video_mod.make_srt(script["scenes"], os.path.join(video_mod.OUT, f"subs_{script['id']}.srt"))
+    return {"file": "/output/" + os.path.basename(path), "content": open(path, encoding="utf-8").read()}
+
+@app.post("/api/thumbnails/generate")
+def gen_thumb(t: ThumbIn):
+    os.makedirs(video_mod.OUT, exist_ok=True)
+    w, h = (1080, 1920) if t.format in ("short", "reel") else (1280, 720)
+    path = video_mod.make_thumbnail(t.title, w, h, os.path.join(video_mod.OUT, f"thumb_{abs(hash(t.title))%99999}.jpg"))
+    return {"file": "/output/" + os.path.basename(path), "width": w, "height": h}
+
+@app.post("/api/reference/upload")
+async def reference(file: UploadFile = File(...)):
+    up = os.path.join(ROOT, "uploads"); os.makedirs(up, exist_ok=True)
+    path = os.path.join(up, file.filename)
+    with open(path, "wb") as f: shutil.copyfileobj(file.file, f)
+    return video_mod.reference_style(path)
+
+@app.get("/api/schedule")
+def schedule_list(): return db.rows("SELECT * FROM scheduled_posts ORDER BY scheduled_at DESC LIMIT 100")
+
+@app.post("/api/schedule")
+def schedule_create(s: ScheduleIn):
+    if s.platform not in ("youtube", "instagram"): raise HTTPException(400, "Only youtube or instagram")
+    return publish.schedule(s.video_id, s.platform, s.title, s.description, s.scheduled_at)
+
+@app.delete("/api/schedule/{sid}")
+def schedule_delete(sid: int):
+    db.execute("DELETE FROM scheduled_posts WHERE id=?", (sid,)); return {"deleted": sid}
+
+@app.post("/api/publish/run-queue")
+async def run_queue(): return await publish.run_queue()
+
+@app.get("/api/published")
+def published(): return db.rows("SELECT * FROM published ORDER BY id DESC LIMIT 100")
+
+@app.get("/api/analytics")
+def analytics():
+    return {"by_platform_published": db.rows("SELECT platform,COUNT(*) c FROM published GROUP BY platform"),
+            "queue_by_status": db.rows("SELECT status,COUNT(*) c FROM scheduled_posts GROUP BY status"),
+            "videos_by_status": db.rows("SELECT status,COUNT(*) c FROM videos GROUP BY status"),
+            "note": "Real view/like analytics need the connected account's API; counts above are from your local database."}
+
+@app.get("/api/accounts")
+def accounts(): return oauth.accounts_status()
+
+@app.get("/api/oauth/youtube/start")
+def yt_start():
+    try: return RedirectResponse(oauth.youtube_auth_url())
+    except RuntimeError as e: raise HTTPException(400, str(e))
+
+@app.get("/api/oauth/youtube/callback")
+async def yt_cb(code: str = "", error: str = ""):
+    if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
+    await oauth.youtube_callback(code); return RedirectResponse("/?connected=youtube")
+
+@app.get("/api/oauth/instagram/start")
+def ig_start():
+    try: return RedirectResponse(oauth.instagram_auth_url())
+    except RuntimeError as e: raise HTTPException(400, str(e))
+
+@app.get("/api/oauth/instagram/callback")
+async def ig_cb(code: str = "", error: str = ""):
+    if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
+    await oauth.instagram_callback(code); return RedirectResponse("/?connected=instagram")
+
+@app.post("/api/oauth/{platform}/disconnect")
+async def disconnect(platform: str):
+    if platform not in ("youtube", "instagram"): raise HTTPException(400, "unknown platform")
+    return await oauth.disconnect(platform)
+
+@app.get("/api/settings")
+def settings(): return {r["key"]: r["value"] for r in db.rows("SELECT * FROM settings")}
+
+@app.post("/api/settings")
+def set_setting(s: SettingIn):
+    db.set_setting(s.key, s.value); return {"ok": True}
+
+@app.get("/api/logs")
+def logs(): return db.rows("SELECT * FROM automation_logs ORDER BY id DESC LIMIT 100")
+
+os.makedirs(video_mod.OUT, exist_ok=True)
+app.mount("/output", StaticFiles(directory=video_mod.OUT), name="output")
+app.mount("/", StaticFiles(directory=os.path.join(ROOT, "frontend"), html=True), name="frontend")

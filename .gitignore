@@ -1,0 +1,13 @@
+.env
+*.db
+*.sqlite3
+data/
+output/
+uploads/
+__pycache__/
+.venv/
+venv/
+*.pyc
+.fernet_key
+*token*.json
+credentials*.json
