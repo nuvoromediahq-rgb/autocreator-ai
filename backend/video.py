@@ -89,7 +89,9 @@ def probe(path):
 
 def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_path=None):
     db.init(); os.makedirs(OUT, exist_ok=True)
-    w, h = (1080, 1920) if fmt in ("short", "reel") else (1920, 1080)
+    # 720p defaults: free hosts (512MB RAM) OOM-crash rendering 1080x1920,
+    # which also wipes the ephemeral DB. Still HD for Shorts/Reels.
+    w, h = (720, 1280) if fmt in ("short", "reel") else (1280, 720)
     scenes = script["scenes"]; total = sum(s.get("duration_sec", 6) for s in scenes)
     vid = db.execute("INSERT INTO videos(script_id,title,format,status,created_at,updated_at) VALUES(?,?,?,'rendering',?,?)",
                      (script.get("id"), script["title"], fmt, db.now(), db.now()))
@@ -100,8 +102,9 @@ def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_
             img = scene_image(sc["narration"], w, h, i, os.path.join(work, f"s{i}.png"), script["title"])
             clip = os.path.join(work, f"s{i}.mp4"); dur = sc.get("duration_sec", 6)
             run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf",
-                 f"scale={w*2}:{h*2},zoompan=z='min(zoom+0.0012,1.18)':d={dur*25}:s={w}x{h}:fps=25",
-                 "-t", str(dur), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", clip])
+                 f"scale={w}:{h},zoompan=z='min(zoom+0.0012,1.18)':d={dur*25}:s={w}x{h}:fps=25",
+                 "-t", str(dur), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+                 "-threads", "2", "-pix_fmt", "yuv420p", clip])
             clips.append(clip)
         lst = os.path.join(work, "list.txt")
         open(lst, "w").write("\n".join(f"file '{c}'" for c in clips))
@@ -122,9 +125,10 @@ def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_
              f"[0:v]{vf}[v];[1:a]volume=1.0[vo];[2:a]volume=0.25,atrim=0:{total}[mu];"
              f"[vo][mu]amix=inputs=2:duration=first:dropout_transition=0[a]",
              "-map", "[v]", "-map", "[a]", "-t", str(total),
-             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", final])
-        thumb = make_thumbnail(script["title"], 1080 if w < h else 1280,
-                               1920 if w < h else 720, os.path.join(OUT, f"thumb{vid}.jpg"))
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-threads", "2",
+             "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", final])
+        thumb = make_thumbnail(script["title"], 720 if w < h else 1280,
+                               1280 if w < h else 720, os.path.join(OUT, f"thumb{vid}.jpg"))
         info = probe(final); dur = float(info["format"]["duration"])
         db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,subtitle_path=?,duration_sec=?,updated_at=? WHERE id=?",
                    (final, thumb, srt, dur, db.now(), vid))
