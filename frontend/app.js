@@ -2,9 +2,9 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const SECTIONS=["Overview","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
 const NAV_LABELS={"Overview":"🏠 Home","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
-"AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts"};
+"Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -116,6 +116,150 @@ async function render(prefill=""){
       setTimeout(render,700)};
     api("/api/analytics/youtube").then(y=>{const el=$("#ytPerf");if(el)el.innerHTML=ytPanel(y)})
       .catch(e=>{const el=$("#ytPerf");if(el)el.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`})}
+  else if(current==="Overall Report"){
+    c.innerHTML=`<div class="card">⏳ Overall report bana raha hoon…</div>`;
+    const r=await api("/api/report/overall").catch(e=>({error:String(e)}));
+    if(r.error){c.innerHTML=`<div class="card">⚠ Report nahi bani: ${esc(r.error)}</div>`;}
+    else{
+    const yt=r.youtube||{}, ig=r.instagram||{}, st=r.autopilot||{};
+    const sm=yt.summary||{}, pr=ig.profile||{};
+    const nowIST=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
+    const slots=(st.times_ist||[]).slice().sort();
+    const mins=nowIST.getHours()*60+nowIST.getMinutes();
+    const upcoming=slots.filter(t=>{const[a,b]=t.split(":").map(Number);return a*60+b>mins});
+    const nextLabel=upcoming.length?`Aaj ${upcoming[0]} IST`:(slots.length?`Kal ${slots[0]} IST`:"—");
+    const acct=p=>(r.accounts||[]).find(a=>a.platform===p)||{};
+    const statCard=(label,val,sub)=>`<div class="card"><div class="big count" data-n="${Number(val)||0}">0</div>
+      <div class="muted">${label}${sub?`<br>${sub}`:""}</div></div>`;
+    const vidRow=(v,tag)=>v?`<div class="card" style="display:flex;gap:13px;align-items:center">
+      ${v.thumbnail?`<img src="${esc(v.thumbnail)}" style="width:104px;border-radius:12px;flex-shrink:0">`:""}
+      <div style="min-width:0"><b>${tag} ${esc(v.title)}</b>
+      <p class="muted" style="margin:4px 0">👁 ${fmtN(v.views)} views · 👍 ${fmtN(v.likes)} · 💬 ${fmtN(v.comments)}
+      ${v.privacy?` · ${esc(v.privacy)}`:""}<br><a href="${esc(v.url)}" target="_blank">Video kholo ↗</a></p></div></div>`:"";
+    const fails=r.failures||[];
+    const pub=r.published||[];
+    c.innerHTML=`
+    <div class="hero">
+      <div class="hero-badge"><span class="pulse-dot ${st.enabled?"on":"off"}"></span>
+        Automation ${st.enabled?"ON":"OFF"} · agla slot ${esc(nextLabel)}</div>
+      <h2 class="hero-title">📊 Overall Report</h2>
+      <p class="muted">Channel ki poori tasveer ek jagah — views, followers,
+      published, failures aur automation. ${esc((r.generated_at||"").slice(0,16).replace("T"," "))} UTC par bani.</p>
+    </div>
+    <div class="grid">
+      ${statCard("👁 YouTube total views",sm.total_views)}
+      ${statCard("👥 YouTube subscribers",sm.subscribers)}
+      ${statCard("📸 Instagram followers",pr.followers_count,pr.username?"@"+esc(pr.username):"")}
+      ${statCard("🎬 Published aaj",r.published_today)}
+      ${statCard("🗂 Published total (app se)",r.published_total)}
+      ${statCard("❌ Upload failures",fails.length)}
+    </div>
+    ${yt.error?`<div class="card">⚠ YouTube data nahi mila: ${esc(yt.error)}</div>`
+      :!yt.connected?`<div class="card">▶️ YouTube connected nahi hai.</div>`
+      :`<h2>🏆 Best video</h2>${vidRow(sm.best,"🏆")||'<div class="card">Abhi koi video nahi.</div>'}
+        <h2>📉 Worst video</h2>${vidRow(sm.worst,"📉")||'<div class="card">Abhi koi video nahi.</div>'}`}
+    ${ig.error?`<div class="card">⚠ Instagram data nahi mila: ${esc(ig.error)}</div>`
+      :!ig.connected?`<div class="card">📸 Instagram connected nahi hai.</div>`
+      :`<h2>📸 Instagram top posts</h2>
+        ${(ig.posts||[]).length?`<div style="display:flex;flex-direction:column;gap:11px">${ig.posts.slice(0,5).map((x,i)=>
+          `<div class="card"><b>#${i+1} ${esc((x.caption||x.media_type||"Post").slice(0,90))}</b>
+           <p class="muted">❤️ ${fmtN(x.like_count)} likes · 💬 ${fmtN(x.comments_count)} comments · ${esc((x.timestamp||"").slice(0,10))}<br>
+           <a href="${esc(x.permalink||"#")}" target="_blank">Post kholo ↗</a></p></div>`).join("")}</div>`
+          :`<div class="card">Abhi koi post nahi hai.</div>`}`}
+    <h2>❌ Upload failures</h2>
+    ${fails.length?`<div style="display:flex;flex-direction:column;gap:11px">${fails.map(q=>
+      `<div class="card"><span class="badge">${esc(q.platform)}</span> <b>${esc(q.title||"")}</b>
+       <p class="muted">Status: ${esc(q.status||"")} · attempts: ${fmtN(q.attempts)}<br>
+       Wajah: ${esc(q.last_error||"wajah record nahi hui")}<br>
+       🔧 Auto-fix: ${q.status==="failed"||q.status==="error"
+         ?"Muse subah ki review me wajah dekh kar sahi karke dobara upload karega."
+         :"Queue dobara try karegi; phir bhi na ho to Muse subah review me fix karega."}</p></div>`).join("")}</div>`
+      :`<div class="card">✅ Koi upload failure nahi hai.</div>`}
+    <h2>🤖 Automation status</h2>
+    <div class="card">
+      <p><span class="pulse-dot ${st.enabled?"on":"off"}"></span>
+      <b>${st.enabled?"ON":"OFF"}</b> · ${fmtN(st.videos_per_day)} videos/din ·
+      slots IST: ${slots.map(esc).join(" · ")||"—"} · agla: ${esc(nextLabel)}</p>
+      <p class="muted">Niche: ${esc(st.niche||"—")} · Language: ${st.language==="en"?"English":"Hindi"} ·
+      YouTube privacy: ${esc(st.youtube_privacy||"—")} · Comment reply: ${st.comment_reply?"ON":"OFF"} ·
+      Database: ${esc(r.persistence||st.persistence||"—")}</p>
+      <p class="muted">Queue: ${(r.queue_by_status||[]).map(x=>`${esc(x.status)} ${fmtN(x.c)}`).join(" · ")||"khaali"}</p>
+    </div>
+    <h2>🔗 Accounts</h2>
+    <div class="grid">
+      ${["youtube","instagram","drive"].map(p=>{const a=acct(p);return `<div class="card">
+        <h3>${p==="youtube"?"▶️ YouTube":p==="instagram"?"📸 Instagram":"📁 Drive"}</h3>
+        <p><span class="pulse-dot ${a.status==="connected"?"on":"off"}"></span>
+        <b>${esc(a.account_name||"Not connected")}</b> · ${esc(a.status||"")}</p></div>`}).join("")}
+    </div>
+    <h2>🆕 Latest published</h2>
+    ${pub.length?`<div style="display:flex;flex-direction:column;gap:11px">${pub.slice(0,8).map(x=>
+      `<div class="card"><span class="badge">${esc(x.platform)}</span>
+       <p style="margin:6px 0"><a href="${esc(x.url)}" target="_blank">${esc(x.url)}</a></p>
+       <p class="muted">${esc((x.published_at||"").slice(0,16).replace("T"," "))}</p></div>`).join("")}</div>`
+      :`<div class="card">Abhi kuch publish nahi hua.</div>`}
+    <p class="muted">Note: private YouTube videos par views lagbhag nahi aate; Google verification ke baad public hongi to asal numbers dikhenge.</p>`;
+    document.querySelectorAll(".count").forEach(el=>{
+      const target=+el.dataset.n||0;let v=0;const step=Math.max(1,Math.ceil(target/24));
+      const tick=()=>{v=Math.min(target,v+step);el.textContent=fmtN(v);if(v<target)requestAnimationFrame(tick)};
+      requestAnimationFrame(tick)});
+    }
+  }
+  else if(current==="Viral Lab"){
+    const [vi,ref]=await Promise.all([api("/api/viral/ideas").catch(e=>({ideas:[],error:String(e)})),
+      api("/api/reference/style").catch(()=>({saved:false}))]);
+    const tips=[
+      ["🎣 Hook pehle 3 second","Pehli line me ajeeb contradiction ya bada sawal: 'The lamp was still burning... but the keepers were gone.' Intro/'did you know' kabhi nahi. Bada bold text scene ke upar, chhota aur saaf."],
+      ["✂️ Retention = har 2-3 second cut","Har scene me motion: camera push-in, stamp, slide, draw-in. Ek bhi static photo nahi. Beech me twist beat (galat raasta), aakhir me hard quotable line, CTA/end-card nahi."],
+      ["🏷️ Title curiosity wala","Sawal ya adhoora sach: 'Billionaire's Son Vanished — Never Found'. Ek emoji, #Shorts. Admit-card/result type trend topic kabhi nahi."],
+      ["🖼️ Thumbnail ek nazar me","Ek bada chehra/object, 3-4 shabd bold text, laal accent, high contrast. Chhote size me padhna aana chahiye."],
+      ["🎙️ Voice + music","Engaging female documentary voice, key shabd par zor, dramatic pause. Peeche halka slow song voice ke neeche — feel ho, sunai na de. Sound effects har cut par."],
+      ["⏰ Timing aur consistency","Roz 4 shorts best time par (9, 1, 5, 9 IST) + 1 lambi documentary shaam ko. Ek din miss = algorithm thanda. Quality hamesha 1080p."],
+      ["📈 Views na aaye to pivot","Subah report me views check: hook/topic/thumbnail me se jo kamzor, wahi badlo. Jo format viral chal raha hai, usi taraf jao — purani style par atke mat raho."]];
+    const styleCard=st=>st?`<div class="card"><h3>🎞️ Saved reference style</h3>
+      <p class="muted">${esc(st.filename||"reference")} · ${fmtN(st.duration_sec)}s · ${fmtN(st.width)}×${fmtN(st.height)}
+      ${st.vertical?"(vertical)":"(horizontal)"} · cuts: ${fmtN(st.cuts)} · avg shot: ${fmtN(st.avg_shot_sec)}s
+      · audio: ${st.has_audio?"haan":"nahi"}</p>
+      <p>${(st.colors||[]).map(x=>`<span class="badge" style="background:${esc(x)};color:#fff">${esc(x)}</span>`).join(" ")}</p>
+      <p class="muted">${esc(st.note||"Sirf style follow hogi, content copy nahi.")}</p></div>`:"";
+    c.innerHTML=`
+    <div class="hero">
+      <div class="hero-badge"><span class="pulse-dot on"></span> Viral Lab</div>
+      <h2 class="hero-title">🔥 Video viral kaise karein</h2>
+      <p class="muted">Documentary shorts ke practical rules, agle viral topic ideas,
+      aur reference video ki style analysis — sab yahin.</p>
+    </div>
+    <h2>📌 Viral karne ka tarika</h2>
+    <div class="grid">${tips.map(([t,d])=>`<div class="card"><h3>${t}</h3><p class="muted">${d}</p></div>`).join("")}</div>
+    <h2>🚀 Kaunsi video ab viral ho sakti hai</h2>
+    ${vi.error?`<div class="card">⚠ Ideas nahi mile: ${esc(vi.error)}</div>`
+      :(vi.ideas||[]).length?`<div style="display:flex;flex-direction:column;gap:11px">${vi.ideas.slice(0,10).map((x,i)=>
+        `<div class="card"><b>#${i+1} ${esc(x.title)}</b> <span class="badge">score ${fmtN(x.viral_score)}</span>
+         <span class="badge">${esc(x.category||"")}</span>
+         <p class="muted">${esc((x.summary||"").slice(0,180))}</p>
+         ${x.source_url?`<a href="${esc(x.source_url)}" target="_blank">Source: ${esc(x.source_name||"")}</a>`:""}</div>`).join("")}</div>`
+      :`<div class="card">Abhi research ideas khaali hain. Automation ki agli research ke baad yahan ranked viral topics dikhenge.</div>`}
+    <h2>🎞️ Reference video upload karo</h2>
+    <div class="card">
+      <p class="muted">Jo video jaisi documentary chahiye, wo yahan upload karo. Main uski
+      <b>editing style</b> analyze karunga — duration, cuts, pace, colors — aur aage ki videos
+      usi style me banengi. Content copy nahi hota, sirf style.</p>
+      <input type="file" id="refFile" accept="video/*" style="margin:8px 0">
+      <button class="btn" id="refBtn">Style analyze karo</button>
+      <p id="refMsg" class="muted"></p><div id="refOut">${ref.saved?styleCard(ref.style):""}</div>
+    </div>`;
+    const rb=$("#refBtn");
+    if(rb)rb.onclick=async()=>{const f=$("#refFile").files[0];
+      if(!f){$("#refMsg").textContent="Pehle ek video file chuno.";return}
+      rb.disabled=true;$("#refMsg").textContent="⏳ Style analyze ho rahi hai…";
+      try{const fd=new FormData();fd.append("file",f);
+        const r=await fetch("/api/reference/upload",{method:"POST",body:fd});
+        const d=await r.json();if(!r.ok)throw new Error(d.detail||r.status);
+        $("#refMsg").textContent="✅ Style save ho gayi. Aage ki videos isi style ko follow karengi.";
+        $("#refOut").innerHTML=styleCard(d);}
+      catch(e){$("#refMsg").textContent="⚠ "+e.message}
+      rb.disabled=false};
+  }
   else if(current==="AI Assistant"){
     c.innerHTML=`<div class="card"><h3>🤖 AutoCreator Assistant</h3>
     <p class="muted">Mujhse bolo, main kaam karunga - video banana, research, status, comments.

@@ -129,7 +129,41 @@ async def reference(file: UploadFile = File(...)):
     up = os.path.join(ROOT, "uploads"); os.makedirs(up, exist_ok=True)
     path = os.path.join(up, file.filename)
     with open(path, "wb") as f: shutil.copyfileobj(file.file, f)
-    return video_mod.reference_style(path)
+    style = await asyncio.to_thread(video_mod.reference_style, path)
+    style["filename"] = file.filename
+    style["saved_at"] = db.now()
+    style["note"] = ("Style save ho gayi - aage ki documentary videos isi pace/colors/"
+                     "format ko follow karengi. Sirf style, content copy nahi hota.")
+    db.kv_set("reference_style", json.dumps(style))
+    return style
+
+@app.get("/api/reference/style")
+def reference_saved():
+    raw = db.kv_get("reference_style")
+    try: return {"saved": bool(raw), "style": json.loads(raw) if raw else None}
+    except Exception: return {"saved": False, "style": None}
+
+@app.get("/api/viral/ideas")
+def viral_ideas():
+    """Next viral topic candidates from research ideas, ranked: real
+    facts/documentary topics first, junk search phrases last."""
+    db.init()
+    rows = db.rows("SELECT * FROM ideas ORDER BY id DESC LIMIT 200")
+    junk = ("admit card", "result", "login", "download", " link", "apply online",
+            "vacancy", "syllabus", "answer key", "cut off", "hall ticket")
+    def score(i):
+        t = (i.get("title") or "").lower()
+        sc = 0
+        if i.get("category") in ("facts", "education", "documentary", "history"): sc += 50
+        if i.get("category") == "trending": sc += 10
+        if any(j in t for j in junk): sc -= 60
+        if len(t.split()) <= 2: sc -= 30
+        if any(w in t for w in ("mystery", "vanish", "secret", "never", "hidden",
+                                "untold", "surviv", "empire", "origin")): sc += 25
+        return sc
+    ranked = sorted(rows, key=score, reverse=True)
+    for i in ranked: i["viral_score"] = score(i)
+    return {"ideas": ranked[:20], "total": len(rows)}
 
 @app.post("/api/videos/upload")
 async def upload_video(file: UploadFile = File(...), title: str = "Untitled"):
@@ -311,6 +345,50 @@ async def instagram_analytics(): return await autopilot.instagram_analytics()
 
 @app.get("/api/analytics/youtube")
 async def analytics_youtube(): return await autopilot.youtube_analytics()
+
+
+@app.get("/api/report/overall")
+async def overall_report():
+    """One-shot overall report: channel stats, ranking, queue, failures,
+    automation status and account connections. Errors are reported
+    honestly per-source instead of failing the whole report."""
+    import datetime as _dt
+    db.init()
+    async def safe(coro):
+        try: return await coro
+        except Exception as e: return {"connected": False, "error": str(e)[:300]}
+    yt, ig = await asyncio.gather(safe(autopilot.youtube_analytics()),
+                                  safe(autopilot.instagram_analytics()))
+    published = db.rows("SELECT * FROM published ORDER BY id DESC LIMIT 100")
+    queue = db.rows("SELECT * FROM scheduled_posts ORDER BY scheduled_at DESC LIMIT 100")
+    today_ist = (_dt.datetime.now(_dt.timezone.utc)
+                 + _dt.timedelta(hours=5, minutes=30)).date().isoformat()
+    def ist_date(ts):
+        try:
+            d = _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            if d.tzinfo is None: d = d.replace(tzinfo=_dt.timezone.utc)
+            return (d + _dt.timedelta(hours=5, minutes=30)).date().isoformat()
+        except Exception: return ""
+    failures = [q for q in queue if q.get("status") in ("failed", "error")
+                or q.get("last_error")]
+    return {
+        "generated_at": db.now(),
+        "youtube": yt,
+        "instagram": ig,
+        "published": published,
+        "published_total": len(published),
+        "published_today": sum(1 for x in published
+                               if ist_date(x.get("published_at")) == today_ist),
+        "published_by_platform": db.rows(
+            "SELECT platform,COUNT(*) c FROM published GROUP BY platform"),
+        "queue": queue,
+        "queue_by_status": db.rows(
+            "SELECT status,COUNT(*) c FROM scheduled_posts GROUP BY status"),
+        "failures": failures,
+        "autopilot": autopilot.status(),
+        "accounts": oauth.accounts_status(),
+        "persistence": db.persistence(),
+    }
 
 @app.get("/api/settings")
 def settings():

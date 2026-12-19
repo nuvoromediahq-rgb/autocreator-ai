@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-19", "title": "Overall Report section 📊",
+     "detail": "Naya Overall Report + Viral Lab: total views, subscribers, followers, aaj/total published, best-worst video, upload failures wajah ke saath, automation status aur agle slots — sab ek jagah. Viral Lab me viral karne ke tips, agle viral topic ideas aur reference video upload karke style analysis."},
     {"date": "2026-12-19", "title": "Saaf-suthra Documentary Automation home 🎬",
      "detail": "Faltu sections hat gaye. Home par ab sirf documentary automation: ON status, agla upload, YouTube + Instagram status, latest published aur quick control. Motion-graphics style animation ke saath."},
     {"date": "2026-12-19", "title": "English videos + better voice 🇺🇸",
