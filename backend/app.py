@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -174,6 +174,38 @@ async def ig_cb(code: str = "", error: str = ""):
         db.log("error", "oauth", f"instagram callback failed: {e}")
         return RedirectResponse("/?oauth_error=instagram_callback_failed")
     return RedirectResponse("/?connected=instagram")
+
+@app.get("/api/oauth/drive/start")
+def drive_start():
+    try: return RedirectResponse(oauth.drive_auth_url())
+    except Exception as e: return JSONResponse({"error": str(e)}, status_code=400)
+
+@app.get("/api/oauth/drive/callback")
+async def drive_cb(code: str = "", error: str = ""):
+    if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
+    try:
+        await oauth.drive_callback(code)
+        return RedirectResponse("/?connected=drive")
+    except Exception as e:
+        db.log("error", "oauth", f"drive callback failed: {e}")
+        return RedirectResponse("/?oauth_error=drive_callback_failed")
+
+@app.get("/api/drive/status")
+def drive_status(): return drive.status()
+
+@app.get("/api/drive/files")
+async def drive_files(): return await drive.list_files()
+
+class DriveProcessIn(BaseModel):
+    file_id: str; name: str; mime: str; publish: bool = True
+
+@app.post("/api/drive/process")
+async def drive_process(d: DriveProcessIn):
+    try:
+        return await drive.process_file(d.file_id, d.name, d.mime, d.publish)
+    except Exception as e:
+        db.log("error", "drive", str(e))
+        return JSONResponse({"error": str(e)[:500]}, status_code=400)
 
 @app.post("/api/oauth/{platform}/disconnect")
 async def disconnect(platform: str):

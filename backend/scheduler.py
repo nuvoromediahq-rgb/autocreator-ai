@@ -8,6 +8,7 @@ from . import db
 async def loop():
     last_research_day = None
     last_comments = 0.0
+    last_drive = 0.0
     while True:
         try:
             if db.get_setting("automation_enabled", "1") == "1":
@@ -18,6 +19,10 @@ async def loop():
                 if time.time() - last_comments > 1800:
                     last_comments = time.time()
                     await run_comment_replies()
+                if time.time() - last_drive > 3600:
+                    last_drive = time.time()
+                    from .drive import process_next
+                    await process_next()
                 today = datetime.date.today().isoformat()
                 if db.get_setting("daily_research", "1") == "1" and last_research_day != today:
                     last_research_day = today

@@ -5,7 +5,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const SECTIONS=["Overview","AI Assistant","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
 "Script Generator","AI Video Generator","AI Voice Generator","Subtitle Generator","Video Editor",
 "Thumbnail Generator","Content Calendar","Scheduled Posts","Published Videos","Analytics",
-"Account Connections","Automation Settings"];
+"Google Drive","Account Connections","Automation Settings"];
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -188,6 +188,52 @@ async function render(prefill=""){
   else if(current==="Analytics"){const d=await api("/api/analytics");
     const y=await api("/api/analytics/youtube").catch(e=>({error:e.message}));
     c.innerHTML=ytPanel(y)+`<h2>System counts</h2><div class="card"><pre>${esc(JSON.stringify(d,null,2))}</pre></div>`}
+  else if(current==="Google Drive"){
+    const st=await api("/api/drive/status");
+    if(!st.connected){
+      c.innerHTML=`<div class="card"><h3>📁 Google Drive connect karo</h3>
+      <p class="muted">Drive ki videos aur PDF yahan dikhengi. Ek click me main unhe
+      analyze karke edit karunga - vertical Short, subtitles, thumbnail, SEO
+      title/description/tags - aur YouTube par post kar dunga.</p>
+      <p class="muted">Pehle Google Cloud me <b>Google Drive API</b> enable karo aur
+      OAuth client me ye redirect URI add karo:<br>
+      <code>${location.origin}/api/oauth/drive/callback</code></p>
+      <a class="btn" href="/api/oauth/drive/start">📁 Connect Google Drive</a></div>`;
+    } else {
+      const d=await api("/api/drive/files");
+      const files=d.files||[];
+      c.innerHTML=`<div class="card"><h3>📁 Google Drive - ${esc(st.account_name||"")}</h3>
+      <p class="muted">${files.length} videos/PDF mili. "Edit + Post" dabao - main vertical
+      edit, subtitles, thumbnail aur SEO karke YouTube par post kar dunga.
+      PDF se text nikaal kar Hindi voice video banegi.</p>
+      <label><input type="checkbox" id="driveAuto" style="width:auto" ${st.auto?"checked":""}>
+      Auto mode: nayi Drive file khud process + post karo (har ghante check)</label>
+      ${d.error?`<p>⚠ ${esc(d.error)}</p>`:""}</div>
+      <div style="display:flex;flex-direction:column;gap:11px;margin-top:14px">
+      ${files.map(f=>`<div class="card" style="display:flex;gap:13px;align-items:center">
+        ${f.thumbnailLink?`<img src="${esc(f.thumbnailLink)}" style="width:92px;border-radius:12px;flex-shrink:0">`
+          :`<div style="font-size:34px">${f.kind==="pdf"?"📄":"🎬"}</div>`}
+        <div style="min-width:0;flex:1"><b>${esc(f.name)}</b>
+        <p class="muted" style="margin:4px 0">${f.kind.toUpperCase()} · ${f.size_mb} MB
+        ${f.processed?"· ✅ processed":""}</p>
+        <button class="btn" data-drive="${esc(f.id)}" data-name="${esc(f.name)}" data-mime="${esc(f.mimeType)}">
+        ✨ Edit + SEO + Post</button><span class="muted" id="msg-${esc(f.id)}"></span></div></div>`).join("")
+        ||`<div class="card">Drive me koi video/PDF nahi mili.</div>`}
+      </div>`;
+      $("#driveAuto").onchange=async e=>{
+        await api("/api/settings",{method:"POST",body:JSON.stringify(
+          {key:"drive_autopilot",value:e.target.checked?"1":"0"})})};
+      c.querySelectorAll("[data-drive]").forEach(b=>b.onclick=async()=>{
+        const msg=$("#msg-"+b.dataset.drive);msg.textContent=" Processing… 1-3 minute ⏳";
+        b.disabled=true;
+        try{const r=await api("/api/drive/process",{method:"POST",body:JSON.stringify(
+          {file_id:b.dataset.drive,name:b.dataset.name,mime:b.dataset.mime,publish:true})});
+          const pub=(r.publish||[]).find(x=>x.result==="published");
+          msg.innerHTML=pub?` ✅ Publish ho gayi: <a href="${esc(pub.url)}" target="_blank">${esc(r.seo_title)}</a>`
+                           :` ✅ Video taiyaar: ${esc(r.seo_title)} (publish queue me hai)`}
+        catch(e){msg.textContent=" ⚠ "+e.message;b.disabled=false}});
+    }
+  }
   else if(current==="Account Connections"){const d=await api("/api/accounts");
     c.innerHTML=`<p class="muted">Connect BRAND-NEW accounts only. The login screen always asks you to
     pick an account — old accounts/tokens are never reused. Disconnect deletes stored tokens.</p>

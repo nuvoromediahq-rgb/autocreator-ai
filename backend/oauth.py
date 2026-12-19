@@ -35,6 +35,31 @@ async def youtube_callback(code):
     _save("youtube", name, cid, tok["access_token"], tok.get("refresh_token"), tok.get("expires_in", 3600))
     return {"platform": "youtube", "account_name": name, "account_id": cid, "status": "connected"}
 
+def drive_auth_url():
+    cid = os.environ.get("GOOGLE_CLIENT_ID", "")
+    if not cid or not os.environ.get("GOOGLE_CLIENT_SECRET", ""):
+        raise RuntimeError("GOOGLE_CLIENT_ID/SECRET not set in hosting Environment")
+    q = {"client_id": cid, "redirect_uri": f"{BASE()}/api/oauth/drive/callback",
+         "response_type": "code", "access_type": "offline",
+         "scope": "https://www.googleapis.com/auth/drive.readonly openid email",
+         "prompt": "select_account consent", "state": secrets.token_urlsafe(16)}
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(q)
+
+async def drive_callback(code):
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post("https://oauth2.googleapis.com/token", data={
+            "code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
+            "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+            "redirect_uri": f"{BASE()}/api/oauth/drive/callback",
+            "grant_type": "authorization_code"})
+        r.raise_for_status(); tok = r.json()
+        me = await c.get("https://openidconnect.googleapis.com/v1/userinfo",
+                         headers={"Authorization": f"Bearer {tok['access_token']}"})
+        email = me.json().get("email", "Google Drive") if me.status_code == 200 else "Google Drive"
+    _save("drive", email, email, tok["access_token"],
+          tok.get("refresh_token"), tok.get("expires_in", 3600))
+    return {"platform": "drive", "account_name": email, "status": "connected"}
+
 def instagram_auth_url():
     cid = os.environ.get("INSTAGRAM_CLIENT_ID", "")
     if not cid: raise RuntimeError("INSTAGRAM_CLIENT_ID not set - create your own Meta app (README) and set env vars")
@@ -114,7 +139,7 @@ async def fresh_token(platform):
         expired = datetime.datetime.fromisoformat(exp) <= now + datetime.timedelta(minutes=2)
     except Exception:
         expired = False
-    if not expired or platform != "youtube" or not a.get("refresh_token_enc"):
+    if not expired or platform not in ("youtube", "drive") or not a.get("refresh_token_enc"):
         return decrypt(a["access_token_enc"]) if a.get("access_token_enc") else None
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post("https://oauth2.googleapis.com/token", data={
@@ -145,11 +170,11 @@ async def disconnect(platform):
 
 def accounts_status():
     out = []
-    for p in ("youtube", "instagram"):
+    for p in ("youtube", "instagram", "drive"):
         raw = _account(p)
         a = ({k: raw.get(k) for k in ("platform", "account_name", "account_id", "status", "connected_at")}
              if raw else None)
-        prefix = "GOOGLE" if p == "youtube" else "INSTAGRAM"
+        prefix = "GOOGLE" if p in ("youtube", "drive") else "INSTAGRAM"
         configured = bool(os.environ.get(f"{prefix}_CLIENT_ID") and os.environ.get(f"{prefix}_CLIENT_SECRET"))
         out.append(a or {"platform": p, "account_name": None, "status": "disconnected",
                          "oauth_app_configured": configured})

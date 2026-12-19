@@ -8,3 +8,4 @@ edge-tts==7.2.3
 gTTS==2.5.4
 pymongo==4.10.1
 dnspython==2.7.0
+pypdf==5.1.0
