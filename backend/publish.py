@@ -45,8 +45,10 @@ async def publish_instagram(post, video):
     if not public_url:
         raise RuntimeError("Instagram API needs the video at a PUBLIC https URL. "
                            "Set PUBLIC_VIDEO_BASE_URL to your deployed site URL (video must be reachable).")
-    acct = db.one("SELECT account_id FROM accounts WHERE platform='instagram'")
-    ig_id = acct["account_id"]; fname = os.path.basename(video["file_path"])
+    from .oauth import _account
+    acct = _account("instagram") or {}
+    ig_id = acct.get("account_id")
+    if not ig_id: raise RuntimeError("Instagram account id nahi mila - reconnect karo"); fname = os.path.basename(video["file_path"])
     async with httpx.AsyncClient(timeout=120) as c:
         r = await c.post(f"https://graph.facebook.com/v27.0/{ig_id}/media",
                          data={"media_type": "REELS", "video_url": f"{public_url}/output/{fname}",
