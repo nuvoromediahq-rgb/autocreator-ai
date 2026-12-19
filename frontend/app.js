@@ -2,12 +2,11 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","YouTube Dashboard","Instagram Dashboard","AI Assistant","Gemini AI","Muse Admin","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
-"Script Generator","AI Video Generator","AI Voice Generator","Subtitle Generator","Video Editor",
-"Thumbnail Generator","Content Calendar","Scheduled Posts","Published Videos","Analytics",
-"Google Drive","Account Connections","Automation Settings"];
+const SECTIONS=["Overview","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const NAV_LABELS={"Overview":"🏠 Home","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
+"AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts"};
 let current="Overview";
-$("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${s}</button>`).join("");
+$("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
   $("#sidebar").classList.remove("open")}};
 $("#menuBtn").onclick=()=>$("#sidebar").classList.toggle("open");
@@ -56,14 +55,65 @@ async function render(prefill=""){
   window.scrollTo(0,0);
   const c=$("#content"); c.innerHTML=`<div class="card">Loading…</div>`;
   try{
-  if(current==="Overview"){const d=await api("/api/overview");
-    c.innerHTML=`<div class="grid">${[["Ideas",d.ideas],["Scripts",d.scripts],["Videos ready",d.videos_ready],
-      ["Scheduled",d.scheduled],["Published",d.published]].map(([k,v])=>
-      `<div class="card"><div class="big">${v}</div><div class="muted">${k}</div></div>`).join("")}</div>
-      <h2>Accounts</h2><div class="grid">${d.accounts.map(a=>`<div class="card"><h3>${a.platform}</h3>
-      <p>${a.account_name?esc(a.account_name):"Not connected"} · <b>${a.status}</b></p></div>`).join("")}</div>
-      <h2>▶️ YouTube performance - ${esc("")}</h2><div id="ytPerf"><div class="card">YouTube data load ho raha hai…</div></div>
-      <h2>Automation activity</h2>${logList(d.recent_logs)}`;
+  if(current==="Overview"){
+    const [d,st,pub]=await Promise.all([api("/api/overview"),
+      api("/api/autopilot/status").catch(()=>({})),
+      api("/api/published").catch(()=>[])]);
+    const nowIST=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
+    const slots=(st.times_ist||[]).slice().sort();
+    const mins=nowIST.getHours()*60+nowIST.getMinutes();
+    let next=slots.find(t=>{const[a,b]=t.split(":").map(Number);return a*60+b>mins});
+    const nextLabel=next?`Aaj ${next} IST`:(slots.length?`Kal ${slots[0]} IST`:"—");
+    const acct=p=>d.accounts.find(a=>a.platform===p)||{};
+    const yt=acct("youtube"), ig=acct("instagram");
+    const latest=(pub||[]).slice(0,6);
+    c.innerHTML=`
+    <div class="hero">
+      <div class="hero-badge"><span class="pulse-dot ${st.enabled?"on":"off"}"></span>
+        Documentary Automation ${st.enabled?"ON":"OFF"}</div>
+      <h2 class="hero-title">🎬 The Blueprint Files</h2>
+      <p class="muted">Roz documentary research, motion-graphics video, SEO aur
+      YouTube + Instagram upload — sab automatic. Tum bas dashboard dekho.</p>
+      <div class="hero-stats">
+        <div><div class="big count" data-n="${st.videos_per_day||0}">0</div><div class="muted">videos / din</div></div>
+        <div><div class="big">${esc(nextLabel)}</div><div class="muted">agla upload</div></div>
+        <div><div class="big count" data-n="${d.published||0}">0</div><div class="muted">published</div></div>
+      </div>
+      <p class="muted">⏰ Slots IST: ${slots.map(esc).join(" · ")||"—"} ·
+      🌐 ${st.language==="en"?"English":"Hindi"} · 🔓 YouTube ${esc(st.youtube_privacy||"")}</p>
+    </div>
+    <h2>🔗 Accounts</h2>
+    <div class="grid">
+      <div class="card"><h3>▶️ YouTube</h3><p><span class="pulse-dot ${yt.status==="connected"?"on":"off"}"></span>
+        <b>${esc(yt.account_name||"Not connected")}</b> · ${esc(yt.status||"")}</p></div>
+      <div class="card"><h3>📸 Instagram</h3><p><span class="pulse-dot ${ig.status==="connected"?"on":"off"}"></span>
+        <b>${esc(ig.account_name||"Not connected")}</b> · ${esc(ig.status||"")}</p></div>
+    </div>
+    <h2>🎛️ Quick control</h2>
+    <div class="card">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="qToggle">${st.enabled?"⏸ Automation band karo":"▶ Automation chalu karo"}</button>
+        <button class="btn ghost" onclick="current='Muse Admin';render()">🛠 Admin Control</button>
+        <button class="btn ghost" onclick="current='AI Assistant';render()">🤖 Chatbot se bolo</button>
+      </div><p id="qMsg" class="muted"></p>
+    </div>
+    <h2>🆕 Latest published</h2>
+    ${latest.length?`<div style="display:flex;flex-direction:column;gap:11px">${latest.map(x=>
+      `<div class="card"><span class="badge">${esc(x.platform)}</span>
+       <p style="margin:6px 0"><a href="${esc(x.url)}" target="_blank">${esc(x.url)}</a></p>
+       <p class="muted">${esc((x.published_at||"").slice(0,16).replace("T"," "))}</p></div>`).join("")}</div>`
+      :`<div class="card">Abhi kuch publish nahi hua. Agla slot: ${esc(nextLabel)}</div>`}
+    <h2>▶️ YouTube performance</h2><div id="ytPerf"><div class="card">YouTube data load ho raha hai…</div></div>`;
+    document.querySelectorAll(".count").forEach(el=>{
+      const target=+el.dataset.n||0;let v=0;const step=Math.max(1,Math.ceil(target/24));
+      const tick=()=>{v=Math.min(target,v+step);el.textContent=v;if(v<target)requestAnimationFrame(tick)};
+      requestAnimationFrame(tick)});
+    const qt=$("#qToggle");
+    if(qt)qt.onclick=async()=>{qt.disabled=true;
+      await api("/api/settings",{method:"POST",body:JSON.stringify(
+        {key:"autopilot_enabled",value:st.enabled?"0":"1"})});
+      $("#qMsg").textContent=st.enabled?"⏸ Automation band ho gayi.":"▶ Automation chalu ho gayi!";
+      setTimeout(render,700)};
     api("/api/analytics/youtube").then(y=>{const el=$("#ytPerf");if(el)el.innerHTML=ytPanel(y)})
       .catch(e=>{const el=$("#ytPerf");if(el)el.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`})}
   else if(current==="AI Assistant"){
@@ -199,7 +249,7 @@ async function render(prefill=""){
           :`<div class="card">Abhi koi request nahi bheji.</div>`}
     <h2>🔔 Muse ke updates</h2>
     <div style="display:flex;flex-direction:column;gap:11px">${(d.updates||[]).map(u=>
-      `<div class="card"><span class="muted">${esc(u.date)}</span><p style="margin:5px 0">${esc(u.text)}</p></div>`).join("")}</div>`;
+      `<div class="card"><span class="muted">${esc(u.date)}</span>${u.title?`<p style="margin:5px 0"><b>${esc(u.title)}</b></p>`:""}<p style="margin:5px 0">${esc(u.detail||u.text||"")}</p></div>`).join("")}</div>`;
     $("#admSend").onclick=async()=>{const q=$("#admIn").value.trim();if(!q)return;
       try{const r=await api("/api/admin/requests",{method:"POST",body:JSON.stringify({message:q})});
         $("#admMsg").textContent=r.reply;setTimeout(render,900)}

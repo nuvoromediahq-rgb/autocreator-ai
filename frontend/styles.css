@@ -71,3 +71,40 @@ html[data-theme="light"] #bottomNav{background:rgba(255,255,255,.5);
   background:linear-gradient(135deg,#7c3aed,#ec4899);
   box-shadow:0 6px 18px rgba(168,85,247,.5)}
 main{padding-bottom:110px}
+
+/* Motion-graphics UI: animated gradient hero, pulse, staggered cards */
+.hero{position:relative;overflow:hidden;border-radius:24px;padding:24px;margin-bottom:8px;
+  border:1px solid var(--line);box-shadow:var(--shadow);
+  background:linear-gradient(120deg,rgba(124,58,237,.28),rgba(236,72,153,.20),rgba(37,99,235,.28),rgba(124,58,237,.28));
+  background-size:300% 300%;animation:heroFlow 9s ease infinite,heroIn .55s cubic-bezier(.2,.9,.25,1.2) both}
+@keyframes heroFlow{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+@keyframes heroIn{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+.hero::after{content:"";position:absolute;inset:-40%;pointer-events:none;
+  background:radial-gradient(circle at 30% 20%,rgba(255,255,255,.20),transparent 42%);
+  animation:heroGlow 6s ease-in-out infinite alternate}
+@keyframes heroGlow{from{transform:translate(-4%,-2%)}to{transform:translate(5%,4%)}}
+.hero-title{font-size:30px;margin:10px 0 6px;letter-spacing:-.6px;position:relative;z-index:1}
+.hero-badge{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:13.5px;
+  padding:7px 14px;border-radius:99px;background:rgba(0,0,0,.28);color:#fff;position:relative;z-index:1}
+.hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;
+  margin:18px 0 6px;position:relative;z-index:1}
+.hero .muted{position:relative;z-index:1}
+.pulse-dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:middle;
+  background:#f43f5e;box-shadow:0 0 0 0 rgba(244,63,94,.55)}
+.pulse-dot.on{background:#22c55e;animation:pulseRing 1.6s ease-out infinite}
+@keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}
+  70%{box-shadow:0 0 0 11px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+.card{animation:cardIn .5s cubic-bezier(.2,.9,.3,1.15) both}
+.grid .card:nth-child(2){animation-delay:.06s}.grid .card:nth-child(3){animation-delay:.12s}
+.grid .card:nth-child(4){animation-delay:.18s}.grid .card:nth-child(5){animation-delay:.24s}
+.grid .card:nth-child(6){animation-delay:.3s}
+@keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.card:hover{transform:translateY(-4px) scale(1.012)}
+#bottomNav button{transition:transform .22s cubic-bezier(.2,.9,.3,1.4),background .22s,opacity .22s}
+#bottomNav button.active{transform:translateY(-3px) scale(1.05)}
+#bottomNav button:active{transform:scale(.93)}
+#nav button{transition:transform .18s,background .18s}
+#nav button:active{transform:scale(.97)}
+.glow{animation:glowDrift 11s ease-in-out infinite alternate}
+@keyframes glowDrift{from{transform:translate(0,0) scale(1)}to{transform:translate(-36px,28px) scale(1.12)}}
+@media(prefers-reduced-motion:reduce){.hero,.card,.glow,.pulse-dot.on{animation:none}}
