@@ -131,6 +131,16 @@ async def reference(file: UploadFile = File(...)):
     with open(path, "wb") as f: shutil.copyfileobj(file.file, f)
     return video_mod.reference_style(path)
 
+@app.post("/api/videos/upload")
+async def upload_video(file: UploadFile = File(...), title: str = "Untitled"):
+    db.init(); os.makedirs(video_mod.OUT, exist_ok=True)
+    vid = db.execute("INSERT INTO videos(script_id,title,format,status,created_at,updated_at) VALUES(NULL,?,'short','rendering',?,?)",
+                     (title, db.now(), db.now()))
+    final = os.path.join(video_mod.OUT, f"video{vid}.mp4")
+    with open(final, "wb") as f: shutil.copyfileobj(file.file, f)
+    db.execute("UPDATE videos SET status='ready',file_path=?,updated_at=? WHERE id=?", (final, db.now(), vid))
+    return {"id": vid, "status": "ready", "file": final, "size_bytes": os.path.getsize(final)}
+
 @app.get("/api/schedule")
 def schedule_list(): return db.rows("SELECT * FROM scheduled_posts ORDER BY scheduled_at DESC LIMIT 100")
 
