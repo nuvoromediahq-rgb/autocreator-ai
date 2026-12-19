@@ -161,11 +161,32 @@ async function render(prefill=""){
   }
   else if(current==="Muse Admin"){
     const d=await api("/api/admin/requests").catch(()=>({requests:[],updates:[]}));
+    const st=await api("/api/settings").catch(()=>({}));
+    const voices=await api("/api/voice/choices").catch(()=>[]);
+    const sel=(id,opts,val)=>`<select id="${id}">`+opts.map(o=>
+      `<option value="${o[0]}" ${o[0]===val?"selected":""}>${o[1]}</option>`).join("")+"</select>";
+    const control=`<div class="card"><h3>🎛️ Admin Control (pura control tumhare haath me)</h3>
+    <label>Autopilot</label>${sel("ctlAuto",[["1","ON - roz auto upload"],["0","OFF"]],st.autopilot_enabled)}
+    <label>Publish times IST (comma se, jitne time utni videos)</label>
+    <input id="ctlTimes" value="${esc(st.autopilot_times||"09:00,13:00,17:00,21:00")}">
+    <label>Language</label>${sel("ctlLang",[["en","English"],["hi","Hindi"]],st.autopilot_language)}
+    <label>YouTube privacy</label>${sel("ctlPriv",[["public","Public"],["unlisted","Unlisted"],["private","Private"]],st.youtube_privacy)}
+    <label>Niche / topic type</label><input id="ctlNiche" value="${esc(st.autopilot_niche||"")}">
+    <label>Daily documentary (YouTube long)</label>${sel("ctlDoc",[["1","ON - roz 1 documentary"],["0","OFF"]],st.daily_documentary||"1")}
+    <label>Comment auto-reply</label>${sel("ctlReply",[["1","ON"],["0","OFF"]],st.comment_reply_enabled)}
+    <label>Voice (sun kar chuno)</label>
+    <select id="ctlVoice">${voices.map(v=>`<option value="${v.voice}" ${v.voice===st.voice_name?"selected":""}>${esc(v.label)}</option>`).join("")}</select>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button class="btn" id="ctlPreview">▶ Voice suno</button>
+      <button class="btn" id="ctlSave">💾 Settings save karo</button>
+      <button class="btn" id="ctlRun">🎬 Abhi ek video banao + upload</button>
+    </div><audio id="ctlAudio" controls style="width:100%;margin-top:8px;display:none"></audio>
+    <p id="ctlMsg" class="muted"></p></div>`;
     const reqs=(d.requests||[]).slice().reverse().map(r=>`<div class="card">
       <b>${r.status==="done"?"✅ Ho gaya":"⏳ Pending"}</b> <span class="muted">· ${esc((r.at||"").slice(0,16).replace("T"," "))}</span>
       <p style="margin:6px 0">${esc(r.text)}</p>
       ${r.note?`<p class="muted">Muse: ${esc(r.note)}</p>`:""}</div>`).join("");
-    c.innerHTML=`<div class="card"><h3>🛠 Muse Admin</h3>
+    c.innerHTML=control+`<div class="card"><h3>🛠 Muse Admin</h3>
     <p class="muted">Partner, yahan jo fix ya naya feature chahiye wo likh do. Muse use padhkar
     code me fix karke live karega, aur update yahin neeche dikhega. App download kiye hue ho to
     sab kuch yahin se ho jayega.</p>
@@ -184,6 +205,24 @@ async function render(prefill=""){
         $("#admMsg").textContent=r.reply;setTimeout(render,900)}
       catch(e){$("#admMsg").textContent="Error: "+e.message}};
     $("#admIn").onkeydown=e=>{if(e.key==="Enter")$("#admSend").click()};
+    const saveSet=async(k,v)=>api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:v})});
+    $("#ctlSave").onclick=async()=>{
+      await saveSet("autopilot_enabled",$("#ctlAuto").value);
+      await saveSet("autopilot_times",$("#ctlTimes").value);
+      await saveSet("autopilot_language",$("#ctlLang").value);
+      await saveSet("youtube_privacy",$("#ctlPriv").value);
+      await saveSet("autopilot_niche",$("#ctlNiche").value);
+      await saveSet("daily_documentary",$("#ctlDoc").value);
+      await saveSet("comment_reply_enabled",$("#ctlReply").value);
+      await saveSet("voice_name",$("#ctlVoice").value);
+      $("#ctlMsg").textContent="✅ Settings save ho gayi. Ab app tumhare control me hai."};
+    $("#ctlPreview").onclick=async()=>{$("#ctlMsg").textContent="Voice bana raha hoon…";
+      const r=await api("/api/voice/preview",{method:"POST",body:JSON.stringify({text:"",language:$("#ctlVoice").value})});
+      const a=$("#ctlAudio");a.src=r.file+"?t="+Date.now();a.style.display="block";a.play();
+      $("#ctlMsg").textContent=r.ok?"▶ Suno, pasand aaye to Save dabao":"Voice nahi bani, dusri try karo"};
+    $("#ctlRun").onclick=async()=>{$("#ctlMsg").textContent="🎬 Video ban rahi hai, 2-3 minute lagenge…";
+      try{const r=await api("/api/autopilot/run",{method:"POST"});
+      $("#ctlMsg").textContent="✅ Ho gaya: "+JSON.stringify(r.publish||r)}catch(e){$("#ctlMsg").textContent="Error: "+e.message}};
   }
   else if(current==="AI Research"){
     c.innerHTML=`<div class="card"><p>Free sources: Google Trends RSS + Wikipedia. No API key.

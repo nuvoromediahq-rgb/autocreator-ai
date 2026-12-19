@@ -8,6 +8,20 @@ OUT = os.environ.get("OUTPUT_DIR", os.path.join(ROOT, "output"))
 if not os.path.isabs(OUT): OUT = os.path.join(ROOT, OUT)
 VOICES = {"hi": "hi-IN-MadhurNeural", "hi-male": "hi-IN-MadhurNeural",
           "en": "en-US-AndrewNeural", "en-male": "en-US-AndrewNeural"}
+VOICE_CHOICES = [
+    ("en-US-AndrewNeural", "Andrew - American male, warm (default)"),
+    ("en-US-GuyNeural", "Guy - American male, energetic"),
+    ("en-US-ChristopherNeural", "Christopher - American male, deep narrator"),
+    ("en-US-EricNeural", "Eric - American male, calm"),
+    ("en-US-AriaNeural", "Aria - American female, bright"),
+    ("en-US-JennyNeural", "Jenny - American female, friendly"),
+    ("en-GB-RyanNeural", "Ryan - British male"),
+    ("en-GB-SoniaNeural", "Sonia - British female"),
+    ("en-IN-PrabhatNeural", "Prabhat - Indian English male"),
+    ("en-IN-NeerjaNeural", "Neerja - Indian English female"),
+    ("hi-IN-MadhurNeural", "Madhur - Hindi male"),
+    ("hi-IN-SwaraNeural", "Swara - Hindi female"),
+]
 PALETTES = [((24,18,64),(124,58,237)), ((8,47,73),(14,165,233)), ((69,10,10),(249,115,22)),
             ((5,46,22),(34,197,94)), ((59,7,100),(236,72,153))]
 
@@ -59,9 +73,18 @@ def make_srt(scenes, path):
         t += dur
     open(path, "w", encoding="utf-8").write("\n".join(lines)); return path
 
+def make_voice_named(text, voice, path):
+    try:
+        run([sys.executable, "-m", "edge_tts", "--voice", voice,
+             "--rate=+8%", "--text", text, "--write-media", path])
+        return os.path.getsize(path) > 1000
+    except Exception as e:
+        db.log("warn", "voice", f"preview {voice} failed: {str(e)[-150:]}")
+        return False
+
 def make_voice(text, language, path):
     """edge-tts (free Microsoft neural voices). Honest fallback: silence + log."""
-    voice = VOICES.get(language, VOICES["hi"])
+    voice = db.get_setting("voice_name") or VOICES.get(language, VOICES["en"])
     try:
         run([sys.executable, "-m", "edge_tts", "--voice", voice, "--rate=+8%", "--text", text,
              "--write-media", path])

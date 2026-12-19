@@ -89,6 +89,20 @@ def videos():
         if v["thumbnail_path"]: v["thumbnail_url"] = "/output/" + os.path.basename(v["thumbnail_path"])
     return out
 
+@app.get("/api/voice/choices")
+def voice_choices():
+    return [{"voice": v, "label": l} for v, l in video_mod.VOICE_CHOICES]
+
+@app.post("/api/voice/preview")
+async def voice_preview(v: VoiceIn):
+    os.makedirs(video_mod.OUT, exist_ok=True)
+    name = "preview_" + "".join(ch for ch in v.language if ch.isalnum()) + ".mp3"
+    path = os.path.join(video_mod.OUT, name)
+    text = v.text or ("This door looks useless. But behind it, "
+                      "something impossible is happening.")
+    ok = await asyncio.to_thread(video_mod.make_voice_named, text, v.language, path)
+    return {"file": "/output/" + name, "voice": v.language, "ok": ok}
+
 @app.post("/api/voice/generate")
 async def gen_voice(v: VoiceIn):
     path = os.path.join(video_mod.OUT, f"voice_{abs(hash(v.text))%99999}.mp3")
