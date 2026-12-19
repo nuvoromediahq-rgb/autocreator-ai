@@ -23,6 +23,31 @@ const ideaCards=list=>list.length?`<div class="grid">${list.map(i=>`<div class="
   :`<div class="card">No ideas yet. Run AI Research first.</div>`;
 window.makeScript=async t=>{current="Script Generator";render(t)};
 
+
+const fmtN=n=>Number(n||0).toLocaleString("en-IN");
+function ytPanel(y){
+  if(!y||y.error) return `<div class="card">⚠ YouTube data nahi mila: ${esc(y?y.error:"")}</div>`;
+  if(!y.connected) return `<div class="card">YouTube connected nahi hai. Account Connections me jaakar connect karo.</div>`;
+  const sm=y.summary||{}, vids=y.videos||[];
+  const medal=["🥇","🥈","🥉"];
+  const row=(v,i,tag)=>`<div class="card" style="display:flex;gap:13px;align-items:center">
+    ${v.thumbnail?`<img src="${esc(v.thumbnail)}" style="width:104px;border-radius:12px;flex-shrink:0">`:""}
+    <div style="min-width:0"><b>${tag||medal[i]||("#"+(i+1))} ${esc(v.title)}</b>
+    <p class="muted" style="margin:4px 0">👁 ${fmtN(v.views)} views · 👍 ${fmtN(v.likes)} · 💬 ${fmtN(v.comments)}
+    ${v.privacy?` · ${esc(v.privacy)}`:""}<br><a href="${esc(v.url)}" target="_blank">Video kholo ↗</a></p></div></div>`;
+  return `<div class="grid">
+    ${[["👁 Total views",fmtN(sm.total_views)],["👥 Subscribers",fmtN(sm.subscribers)],
+       ["🎬 Videos",fmtN(sm.video_count)],["📊 Avg views/video",fmtN(sm.avg_views)]]
+       .map(([k,v])=>`<div class="card"><div class="big">${v}</div><div class="muted">${k}</div></div>`).join("")}
+    </div>
+    ${sm.best?`<h2>🏆 Sabse zyada rank karne wali</h2>${row(sm.best,0,"🏆")}`:""}
+    ${sm.worst?`<h2>📉 Sabse kam chalne wali</h2>${row(sm.worst,0,"📉")}`:""}
+    <h2>🎬 Saari videos - views ke hisaab se ranking</h2>
+    ${vids.length?`<div style="display:flex;flex-direction:column;gap:11px">${vids.map((v,i)=>row(v,i)).join("")}</div>`
+      :`<div class="card">Abhi channel par koi video nahi hai.</div>`}
+    <p class="muted">Note: private videos par views lagbhag nahi aate. Google verification ke baad public hongi to asal ranking dikhegi.</p>`;
+}
+
 async function render(prefill=""){
   $("#pageTitle").textContent=current;
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.s===current));
@@ -34,7 +59,10 @@ async function render(prefill=""){
       `<div class="card"><div class="big">${v}</div><div class="muted">${k}</div></div>`).join("")}</div>
       <h2>Accounts</h2><div class="grid">${d.accounts.map(a=>`<div class="card"><h3>${a.platform}</h3>
       <p>${a.account_name?esc(a.account_name):"Not connected"} · <b>${a.status}</b></p></div>`).join("")}</div>
-      <h2>Automation activity</h2>${logList(d.recent_logs)}`}
+      <h2>▶️ YouTube performance - ${esc("")}</h2><div id="ytPerf"><div class="card">YouTube data load ho raha hai…</div></div>
+      <h2>Automation activity</h2>${logList(d.recent_logs)}`;
+    api("/api/analytics/youtube").then(y=>{const el=$("#ytPerf");if(el)el.innerHTML=ytPanel(y)})
+      .catch(e=>{const el=$("#ytPerf");if(el)el.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`})}
   else if(current==="AI Assistant"){
     c.innerHTML=`<div class="card"><h3>🤖 AutoCreator Assistant</h3>
     <p class="muted">Mujhse bolo, main kaam karunga - video banana, research, status, comments.
@@ -159,8 +187,7 @@ async function render(prefill=""){
     <p class="muted">${esc(p.published_at)}</p></div>`).join("")||'<div class="card">Nothing published yet.</div>'}</div>`}
   else if(current==="Analytics"){const d=await api("/api/analytics");
     const y=await api("/api/analytics/youtube").catch(e=>({error:e.message}));
-    c.innerHTML=`<div class="card"><h3>▶️ YouTube channel</h3><pre>${esc(JSON.stringify(y,null,2))}</pre></div>
-    <div class="card"><h3>System counts</h3><pre>${esc(JSON.stringify(d,null,2))}</pre></div>`}
+    c.innerHTML=ytPanel(y)+`<h2>System counts</h2><div class="card"><pre>${esc(JSON.stringify(d,null,2))}</pre></div>`}
   else if(current==="Account Connections"){const d=await api("/api/accounts");
     c.innerHTML=`<p class="muted">Connect BRAND-NEW accounts only. The login screen always asks you to
     pick an account — old accounts/tokens are never reused. Disconnect deletes stored tokens.</p>

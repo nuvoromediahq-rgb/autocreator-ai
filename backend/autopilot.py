@@ -178,27 +178,60 @@ async def youtube_analytics():
     token = await fresh_token("youtube")
     if not token:
         return {"connected": False, "note": "YouTube not connected"}
+    hdr = {"Authorization": f"Bearer {token}"}
     async with httpx.AsyncClient(timeout=60) as c:
         r = await c.get("https://www.googleapis.com/youtube/v3/channels",
-                        params={"part": "snippet,statistics", "mine": "true"},
-                        headers={"Authorization": f"Bearer {token}"})
+                        params={"part": "snippet,statistics,contentDetails",
+                                "mine": "true"}, headers=hdr)
         r.raise_for_status()
         items = r.json().get("items", [])
         channel = items[0] if items else {}
-        pub = db.rows("SELECT external_id,url,published_at FROM published "
-                      "WHERE platform='youtube' ORDER BY id DESC LIMIT 20")
+        uploads = ((channel.get("contentDetails") or {})
+                   .get("relatedPlaylists") or {}).get("uploads")
+        ids = []
+        if uploads:
+            pr = await c.get("https://www.googleapis.com/youtube/v3/playlistItems",
+                             params={"part": "contentDetails",
+                                     "playlistId": uploads, "maxResults": 50},
+                             headers=hdr)
+            if pr.status_code == 200:
+                ids = [i["contentDetails"]["videoId"]
+                       for i in pr.json().get("items", [])]
+        if not ids:  # fallback: videos this app published
+            pub = db.rows("SELECT external_id FROM published "
+                          "WHERE platform='youtube' ORDER BY id DESC LIMIT 50")
+            ids = [p["external_id"] for p in pub if p["external_id"]]
         videos = []
-        if pub:
+        if ids:
             vr = await c.get("https://www.googleapis.com/youtube/v3/videos",
-                             params={"part": "snippet,statistics",
-                                     "id": ",".join(p["external_id"] for p in pub)},
-                             headers={"Authorization": f"Bearer {token}"})
+                             params={"part": "snippet,statistics,status",
+                                     "id": ",".join(ids[:50])}, headers=hdr)
             if vr.status_code == 200:
                 for v in vr.json().get("items", []):
-                    videos.append({"id": v["id"], "title": v["snippet"]["title"],
-                                   "url": f"https://youtu.be/{v['id']}",
-                                   "statistics": v.get("statistics", {})})
+                    st = v.get("statistics", {})
+                    thumbs = (v["snippet"].get("thumbnails") or {})
+                    videos.append({
+                        "id": v["id"], "title": v["snippet"]["title"],
+                        "url": f"https://youtu.be/{v['id']}",
+                        "published_at": v["snippet"].get("publishedAt"),
+                        "thumbnail": (thumbs.get("medium") or
+                                      thumbs.get("default") or {}).get("url"),
+                        "privacy": (v.get("status") or {}).get("privacyStatus"),
+                        "views": int(st.get("viewCount", 0)),
+                        "likes": int(st.get("likeCount", 0)),
+                        "comments": int(st.get("commentCount", 0)),
+                        "statistics": st})
+    ranked = sorted(videos, key=lambda v: v["views"], reverse=True)
+    stats = channel.get("statistics", {})
     return {"connected": True,
             "channel": {"name": (channel.get("snippet") or {}).get("title"),
-                        "statistics": channel.get("statistics", {})},
-            "videos": videos}
+                        "statistics": stats},
+            "summary": {
+                "total_views": int(stats.get("viewCount", 0)),
+                "subscribers": int(stats.get("subscriberCount", 0)),
+                "video_count": int(stats.get("videoCount", 0)),
+                "avg_views": (round(sum(v["views"] for v in videos) / len(videos), 1)
+                              if videos else 0),
+                "best": ranked[0] if ranked else None,
+                "worst": ranked[-1] if len(ranked) > 1 else None},
+            "videos": ranked}
