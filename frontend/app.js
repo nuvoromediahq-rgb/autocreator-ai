@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","YouTube Dashboard","Instagram Dashboard","AI Assistant","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
+const SECTIONS=["Overview","YouTube Dashboard","Instagram Dashboard","AI Assistant","Gemini AI","Muse Admin","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
 "Script Generator","AI Video Generator","AI Voice Generator","Subtitle Generator","Video Editor",
 "Thumbnail Generator","Content Calendar","Scheduled Posts","Published Videos","Analytics",
 "Google Drive","Account Connections","Automation Settings"];
@@ -130,6 +130,60 @@ async function render(prefill=""){
            <p class="muted">❤️ ${fmtN(x.like_count)} likes · 💬 ${fmtN(x.comments_count)} comments · ${esc((x.timestamp||"").slice(0,10))}<br>
            <a href="${esc(x.permalink||"#")}" target="_blank">Post kholo ↗</a></p></div>`).join("")}</div>`
           :`<div class="card">Abhi koi post nahi hai.</div>`}`;}
+  }
+  else if(current==="Gemini AI"){
+    const st=await api("/api/gemini/status").catch(()=>({configured:false}));
+    c.innerHTML=`<div class="card"><h3>✨ Gemini AI</h3>
+    ${st.configured?`<p class="muted">Gemini connected hai (${esc(st.model||"")}). Ideas, script, SEO, caption - kuch bhi poochho.</p>`
+      :`<p class="muted">Gemini abhi connected nahi hai. Ek baar ye karo:<br>
+        1. <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> kholo (Gemini subscription wale account se)<br>
+        2. <b>Create API key</b> dabao, key copy karo<br>
+        3. Render → autocreator-ai → Environment me <b>GEMINI_API_KEY</b> naam se paste karke Save, rebuild and deploy<br>
+        Key chat me kabhi mat bhejna. Uske baad yahan Gemini se seedha baat hogi.</p>`}
+    <div id="gemBox" style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:9px;margin-bottom:12px"></div>
+    <div style="display:flex;gap:8px">
+      <input id="gemIn" placeholder="Gemini se poochho…" style="margin:0">
+      <button class="btn" id="gemSend" style="margin:0">Bhejo</button>
+    </div></div>`;
+    const box=$("#gemBox");
+    const bubble=(t,me)=>{const d=document.createElement("div");
+      d.style.cssText=`max-width:86%;padding:11px 14px;border-radius:16px;white-space:pre-wrap;line-height:1.5;${me?"align-self:flex-end;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff":"align-self:flex-start;background:var(--card);border:1px solid var(--line)"}`;
+      d.textContent=t;box.appendChild(d);box.scrollTop=box.scrollHeight;return d};
+    bubble("Namaste! Main Gemini hoon ✨ Video ideas, script ya SEO me kya madad karoon?",false);
+    const send=async()=>{const q=$("#gemIn").value.trim();if(!q)return;
+      $("#gemIn").value="";bubble(q,true);const wait=bubble("Soch raha hoon… ⏳",false);
+      try{const r=await api("/api/gemini/chat",{method:"POST",body:JSON.stringify({message:q})});
+        wait.textContent=r.reply}
+      catch(e){wait.textContent="Error: "+e.message}
+      box.scrollTop=box.scrollHeight};
+    $("#gemSend").onclick=send;
+    $("#gemIn").onkeydown=e=>{if(e.key==="Enter")send()};
+  }
+  else if(current==="Muse Admin"){
+    const d=await api("/api/admin/requests").catch(()=>({requests:[],updates:[]}));
+    const reqs=(d.requests||[]).slice().reverse().map(r=>`<div class="card">
+      <b>${r.status==="done"?"✅ Ho gaya":"⏳ Pending"}</b> <span class="muted">· ${esc((r.at||"").slice(0,16).replace("T"," "))}</span>
+      <p style="margin:6px 0">${esc(r.text)}</p>
+      ${r.note?`<p class="muted">Muse: ${esc(r.note)}</p>`:""}</div>`).join("");
+    c.innerHTML=`<div class="card"><h3>🛠 Muse Admin</h3>
+    <p class="muted">Partner, yahan jo fix ya naya feature chahiye wo likh do. Muse use padhkar
+    code me fix karke live karega, aur update yahin neeche dikhega. App download kiye hue ho to
+    sab kuch yahin se ho jayega.</p>
+    <div style="display:flex;gap:8px">
+      <input id="admIn" placeholder="Jaise: thumbnail me bada text karo" style="margin:0">
+      <button class="btn" id="admSend" style="margin:0">Muse ko bhejo</button>
+    </div><p id="admMsg" class="muted"></p></div>
+    <h2>📋 Meri requests</h2>
+    ${reqs?`<div style="display:flex;flex-direction:column;gap:11px">${reqs}</div>`
+          :`<div class="card">Abhi koi request nahi bheji.</div>`}
+    <h2>🔔 Muse ke updates</h2>
+    <div style="display:flex;flex-direction:column;gap:11px">${(d.updates||[]).map(u=>
+      `<div class="card"><span class="muted">${esc(u.date)}</span><p style="margin:5px 0">${esc(u.text)}</p></div>`).join("")}</div>`;
+    $("#admSend").onclick=async()=>{const q=$("#admIn").value.trim();if(!q)return;
+      try{const r=await api("/api/admin/requests",{method:"POST",body:JSON.stringify({message:q})});
+        $("#admMsg").textContent=r.reply;setTimeout(render,900)}
+      catch(e){$("#admMsg").textContent="Error: "+e.message}};
+    $("#admIn").onkeydown=e=>{if(e.key==="Enter")$("#admSend").click()};
   }
   else if(current==="AI Research"){
     c.innerHTML=`<div class="card"><p>Free sources: Google Trends RSS + Wikipedia. No API key.

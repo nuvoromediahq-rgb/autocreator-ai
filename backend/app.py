@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -221,6 +221,46 @@ def seo_generate(s: SeoIn):
 
 class ChatIn(BaseModel):
     message: str
+
+@app.get("/api/gemini/status")
+def gemini_status(): return {"configured": gemini.configured(), "model": gemini.MODEL}
+
+@app.post("/api/gemini/chat")
+async def gemini_chat(c: ChatIn): return await gemini.chat(c.message)
+
+def _admin_requests():
+    import json as _json
+    raw = db.kv_get("admin_requests") or []
+    if isinstance(raw, str):
+        try: raw = _json.loads(raw)
+        except Exception: raw = []
+    return raw
+
+@app.get("/api/admin/requests")
+def admin_requests():
+    return {"requests": _admin_requests(), "updates": changelog.UPDATES}
+
+@app.post("/api/admin/requests")
+def admin_request_new(c: ChatIn):
+    import json as _json, uuid
+    reqs = _admin_requests()
+    req = {"id": uuid.uuid4().hex[:8], "text": c.message[:2000],
+           "status": "pending", "at": db.now(), "note": ""}
+    reqs.append(req)
+    db.kv_set("admin_requests", _json.dumps(reqs[-100:]))
+    db.log("info", "admin", f"New admin request: {c.message[:120]}")
+    return {"ok": True, "request": req,
+            "reply": "Request Muse tak pahunch gayi ✅ Fix hote hi yahin Admin section me update dikhega."}
+
+@app.post("/api/admin/requests/{rid}/done")
+def admin_request_done(rid: str, c: ChatIn):
+    import json as _json
+    reqs = _admin_requests()
+    for r in reqs:
+        if r["id"] == rid:
+            r["status"] = "done"; r["note"] = c.message[:500]; r["done_at"] = db.now()
+    db.kv_set("admin_requests", _json.dumps(reqs[-100:]))
+    return {"ok": True}
 
 @app.post("/api/assistant/chat")
 async def assistant_chat(c: ChatIn):
