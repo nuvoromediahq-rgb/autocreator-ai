@@ -8,7 +8,7 @@ if os.path.exists(_env):
             k, v = line.split("=", 1); os.environ.setdefault(k.strip(), v.strip())
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
+from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot
@@ -91,7 +91,6 @@ def videos():
 
 @app.post("/api/voice/generate")
 async def gen_voice(v: VoiceIn):
-    os.makedirs(video_mod.OUT, exist_ok=True)
     path = os.path.join(video_mod.OUT, f"voice_{abs(hash(v.text))%99999}.mp3")
     ok = await asyncio.to_thread(video_mod.make_voice, v.text, v.language, path)
     return {"file": "/output/" + os.path.basename(path), "voice_ok": ok,
@@ -210,6 +209,27 @@ def set_setting(s: SettingIn):
 
 @app.get("/api/logs")
 def logs(): return db.rows("SELECT * FROM automation_logs ORDER BY id DESC LIMIT 100")
+
+@app.get("/icon-{size}.png")
+def app_icon(size: int):
+    # PWA icon generated on the fly (gradient + play button), no binary in repo
+    if size not in (192, 512):
+        raise HTTPException(404)
+    import io
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (size, size), (11, 16, 32))
+    d = ImageDraw.Draw(img)
+    for y in range(size):
+        d.line([(0, y), (size, y)], fill=(int(124 + 112 * y / size),
+                                           int(58 + 14 * y / size),
+                                           int(237 - 84 * y / size)))
+    m = size // 5
+    d.rounded_rectangle([m, m, size - m, size - m], radius=size // 8, fill=(255, 255, 255))
+    cx = cy = size // 2; s = size // 7
+    d.polygon([(cx - s // 2, cy - s), (cx - s // 2, cy + s), (cx + s, cy)], fill=(124, 58, 237))
+    buf = io.BytesIO(); img.save(buf, "PNG")
+    return Response(buf.getvalue(), media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 os.makedirs(video_mod.OUT, exist_ok=True)
 app.mount("/output", StaticFiles(directory=video_mod.OUT), name="output")

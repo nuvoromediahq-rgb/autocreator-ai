@@ -206,3 +206,25 @@ window.scheduleVideo=async(id,title)=>{
     {video_id:id,platform,title,description:"Made with AutoCreator AI",scheduled_at:when})});
   alert(d.duplicate_prevented?"Already scheduled (duplicate prevented)":"Scheduled ✓ id "+d.id)};
 render();
+
+// PWA: installable app + offline shell
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredInstall = e;
+  const b = document.querySelector("#installBtn");
+  if (b) b.style.display = "block";
+});
+document.addEventListener("DOMContentLoaded", () => {
+  const b = document.querySelector("#installBtn");
+  if (b) b.onclick = async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice;
+    deferredInstall = null;
+    b.style.display = "none";
+  };
+});
