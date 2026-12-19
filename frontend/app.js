@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
+const SECTIONS=["Overview","AI Assistant","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
 "Script Generator","AI Video Generator","AI Voice Generator","Subtitle Generator","Video Editor",
 "Thumbnail Generator","Content Calendar","Scheduled Posts","Published Videos","Analytics",
 "Account Connections","Automation Settings"];
@@ -35,6 +35,37 @@ async function render(prefill=""){
       <h2>Accounts</h2><div class="grid">${d.accounts.map(a=>`<div class="card"><h3>${a.platform}</h3>
       <p>${a.account_name?esc(a.account_name):"Not connected"} · <b>${a.status}</b></p></div>`).join("")}</div>
       <h2>Automation activity</h2>${logList(d.recent_logs)}`}
+  else if(current==="AI Assistant"){
+    c.innerHTML=`<div class="card"><h3>🤖 AutoCreator Assistant</h3>
+    <p class="muted">Mujhse bolo, main kaam karunga - video banana, research, status, comments.
+    Koi token/API key nahi chahiye, main app ke andar hi hoon.</p>
+    <div id="chatBox" style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:9px;margin-bottom:12px"></div>
+    <div>
+      <button class="btn ghost" data-q="Video banao">🎬 Video banao</button>
+      <button class="btn ghost" data-q="Research karo">🔍 Research karo</button>
+      <button class="btn ghost" data-q="Status batao">📊 Status batao</button>
+      <button class="btn ghost" data-q="Analytics">📈 Analytics</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <input id="chatIn" placeholder="Likho: Video banao: space ke facts" style="margin:0">
+      <button class="btn" id="chatSend" style="margin:0">Bhejo</button>
+    </div></div>`;
+    const box=$("#chatBox");
+    const bubble=(t,me)=>{const d=document.createElement("div");
+      d.style.cssText=`max-width:86%;padding:11px 14px;border-radius:16px;white-space:pre-wrap;line-height:1.5;${me?"align-self:flex-end;background:linear-gradient(135deg,#7c3aed,#ec4899);color:#fff":"align-self:flex-start;background:var(--card);border:1px solid var(--line)"}`;
+      d.textContent=t;box.appendChild(d);box.scrollTop=box.scrollHeight;return d};
+    bubble("Namaste partner! 🙏 Bolo kya karna hai - \"Video banao\" likho, main trending topic par video bana kar publish kar dunga.",false);
+    const send=async txt=>{const q=(txt||$("#chatIn").value).trim();if(!q)return;
+      $("#chatIn").value="";bubble(q,true);
+      const wait=bubble("Kaam kar raha hoon… video banne me 1-2 minute lag sakte hain ⏳",false);
+      try{const r=await api("/api/assistant/chat",{method:"POST",body:JSON.stringify({message:q})});
+        wait.textContent=r.reply}
+      catch(e){wait.textContent="Error: "+e.message}
+      box.scrollTop=box.scrollHeight};
+    $("#chatSend").onclick=()=>send();
+    $("#chatIn").onkeydown=e=>{if(e.key==="Enter")send()};
+    c.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>send(b.dataset.q));
+  }
   else if(current==="AI Research"){
     c.innerHTML=`<div class="card"><p>Free sources: Google Trends RSS + Wikipedia. No API key.
       Duplicates are skipped automatically. Every idea keeps its source link for fact-checking.</p>
@@ -166,7 +197,7 @@ MONGODB_URI=           (free MongoDB Atlas - keeps accounts connected across res
     ${chk("daily_research","Daily research while server runs")}
     ${chk("autopilot_enabled","Daily autopilot video + publish")}
     ${chk("comment_reply_enabled","Auto-reply to YouTube comments")}
-    <label>Daily publish time (IST)</label><input id="autopilot_time" value="${esc(s.autopilot_time||"10:00")}">
+    <label>Daily publish times (IST, comma se alag - jitne time utni videos)</label><input id="autopilot_times" value="${esc(s.autopilot_times||"09:00,13:00,17:00,21:00")}">
     <label>Niche / topic style</label><input id="autopilot_niche" value="${esc(s.autopilot_niche||"")}">
     <label>Language</label><select id="autopilot_language">
       <option value="hi" ${s.autopilot_language==="hi"?"selected":""}>Hindi</option>
@@ -184,7 +215,7 @@ MONGODB_URI=           (free MongoDB Atlas - keeps accounts connected across res
     $("#save").onclick=async()=>{
       for(const k of["automation_enabled","daily_research","autopilot_enabled","comment_reply_enabled"])
         await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:$("#"+k).checked?"1":"0"})});
-      for(const k of["autopilot_time","autopilot_niche","autopilot_language","youtube_privacy"])
+      for(const k of["autopilot_times","autopilot_niche","autopilot_language","youtube_privacy"])
         await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:$("#"+k).value})});
       $("#msg").textContent=" Saved ✓"};
     $("#runauto").onclick=async()=>{$("#out").textContent="Autopilot running (render takes ~2 min)…";

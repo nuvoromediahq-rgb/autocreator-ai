@@ -1,7 +1,7 @@
 """Autopilot: the AI social-media manager.
 Daily: research -> pick fresh idea -> script -> render -> SEO pack -> publish.
 Plus: auto comment replies and channel analytics. YouTube + Instagram only."""
-import asyncio, datetime, json
+import asyncio, datetime, json, re
 import httpx
 from . import db, research, script_gen, seo
 from . import video as video_mod
@@ -13,6 +13,7 @@ IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 DEFAULTS = {
     "automation_enabled": "1", "daily_research": "1",
     "autopilot_enabled": "1", "autopilot_time": "10:00",
+    "autopilot_times": "09:00,13:00,17:00,21:00",
     "autopilot_niche": "interesting facts education",
     "autopilot_language": "hi", "autopilot_format": "short",
     "youtube_privacy": "private", "comment_reply_enabled": "1",
@@ -21,9 +22,29 @@ DEFAULTS = {
 def setting(k):
     return db.get_setting(k, DEFAULTS.get(k, ""))
 
+def _slots():
+    raw = setting("autopilot_times") or setting("autopilot_time") or "10:00"
+    out = []
+    for part in str(raw).split(","):
+        part = part.strip()
+        if re.fullmatch(r"\d{1,2}:\d{2}", part):
+            hh, mm = part.split(":")
+            if int(hh) < 24 and int(mm) < 60:
+                out.append(f"{int(hh):02d}:{mm}")
+    return sorted(set(out)) or ["10:00"]
+
+def _done_slots():
+    v = db.kv_get("autopilot_done_slots") or []
+    if isinstance(v, str):
+        try: v = json.loads(v)
+        except Exception: v = []
+    return v
+
 def status():
     return {"enabled": setting("autopilot_enabled") == "1",
             "time_ist": setting("autopilot_time"),
+            "times_ist": _slots(),
+            "videos_per_day": len(_slots()),
             "niche": setting("autopilot_niche"),
             "language": setting("autopilot_language"),
             "format": setting("autopilot_format"),
@@ -48,19 +69,24 @@ def _pick_idea():
 
 async def run_autopilot(force=False):
     today = datetime.datetime.now(IST).date().isoformat()
+    slot = None
     if not force:
         if setting("autopilot_enabled") != "1":
             return {"result": "skipped: autopilot off"}
-        if db.kv_get("autopilot_last_day") == today:
-            return {"result": "skipped: already ran today"}
-        hh, mm = (setting("autopilot_time") or "10:00").split(":")
-        due = datetime.datetime.now(IST).replace(hour=int(hh), minute=int(mm),
-                                                 second=0, microsecond=0)
-        if datetime.datetime.now(IST) < due:
-            return {"result": f"waiting: daily run at {setting('autopilot_time')} IST"}
+        now = datetime.datetime.now(IST)
+        done = _done_slots()
+        due_slots = [t for t in _slots()
+                     if now >= now.replace(hour=int(t[:2]), minute=int(t[3:]),
+                                           second=0, microsecond=0)
+                     and f"{today} {t}" not in done]
+        if not due_slots:
+            return {"result": f"waiting: next slot today {_slots()} IST"}
         acct = _account("youtube")
         if not acct or acct.get("status") != "connected":
             return {"result": "waiting: YouTube not connected"}
+        slot = due_slots[0]
+        done.append(f"{today} {slot}")
+        db.kv_set("autopilot_done_slots", json.dumps(done[-60:]))
     db.kv_set("autopilot_last_day", today)
     db.log("info", "autopilot", "Daily autopilot started")
     try:
@@ -82,7 +108,7 @@ async def run_autopilot(force=False):
         db.kv_set("autopilot_used_ideas", json.dumps(used[-200:]))
         out = {"result": "done", "idea": idea["title"], "video_id": video["id"],
                "seo_title": pack["title"], "tags": pack["tags"],
-               "schedule": sch, "publish": results}
+               "schedule": sch, "publish": results, "slot": slot}
         db.kv_set("autopilot_last_result", json.dumps(out)[:1500])
         db.log("info", "autopilot", f"Daily autopilot done: {idea['title']} -> {results}")
         return out

@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -186,6 +186,13 @@ class SeoIn(BaseModel):
 @app.post("/api/seo/generate")
 def seo_generate(s: SeoIn):
     return seo.make_seo(s.title, s.summary, s.language, s.niche, s.format)
+
+class ChatIn(BaseModel):
+    message: str
+
+@app.post("/api/assistant/chat")
+async def assistant_chat(c: ChatIn):
+    return await assistant.chat(c.message)
 
 @app.get("/api/autopilot/status")
 def autopilot_status(): return autopilot.status()
