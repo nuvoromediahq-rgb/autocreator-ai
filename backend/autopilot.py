@@ -209,6 +209,28 @@ async def run_comment_replies(limit=5):
     db.kv_set("replied_comment_ids", json.dumps(replied[-500:]))
     return {"result": "done", "replied": len(done)}
 
+async def youtube_rename(name):
+    token = await fresh_token("youtube")
+    if not token:
+        return {"ok": False, "error": "YouTube not connected"}
+    hdr = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get("https://www.googleapis.com/youtube/v3/channels",
+                        params={"part": "snippet,brandingSettings",
+                                "mine": "true"}, headers=hdr)
+        items = r.json().get("items", []) if r.status_code == 200 else []
+        if not items:
+            return {"ok": False, "error": f"channel nahi mila: {r.text[:200]}"}
+        ch = items[0]
+        body = {"id": ch["id"],
+                "brandingSettings": {"channel": {"title": name}}}
+        u = await c.put("https://www.googleapis.com/youtube/v3/channels",
+                        params={"part": "brandingSettings"},
+                        headers=hdr, json=body)
+        if u.status_code != 200:
+            return {"ok": False, "error": u.text[:300]}
+    return {"ok": True, "name": name}
+
 async def youtube_analytics():
     token = await fresh_token("youtube")
     if not token:

@@ -289,6 +289,10 @@ async def autopilot_run(): return await autopilot.run_autopilot(force=True)
 @app.post("/api/comments/run")
 async def comments_run(): return await autopilot.run_comment_replies()
 
+@app.post("/api/youtube/rename")
+async def youtube_rename(s: SettingIn):
+    return await autopilot.youtube_rename(s.value)
+
 @app.get("/api/youtube/comments")
 async def youtube_comments(): return await autopilot.youtube_comments()
 
