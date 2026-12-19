@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-19", "title": "Master Animation style + auto upload 🎬",
+     "detail": "Har video ab Master Animated Shorts style me: ajeeb hook, rule of three, turn, hard closer. Autopilot bina permission puche YouTube + Instagram dono par upload karega."},
     {"date": "2026-12-19", "title": "Instagram connect ho gaya 📸",
      "detail": "@nuvorogaming Unified login se connected. Instagram Dashboard me followers/posts dikhte hain, reels auto-post ke liye taiyaar."},
     {"date": "2026-12-19", "text": "Gemini AI section + Muse Admin section add hue. Admin me fix/feature bolo, Muse yahin update dega."},

@@ -125,6 +125,10 @@ async def run_autopilot(force=False):
                 - datetime.timedelta(minutes=1)).isoformat()
         sch = schedule(video["id"], "youtube", pack["title"], pack["description"],
                        when, tags=",".join(pack["tags"]))
+        ig = _account("instagram")
+        if ig and ig.get("status") == "connected":
+            schedule(video["id"], "instagram", pack["title"],
+                     pack["description"], when, tags=",".join(pack["tags"]))
         results = await run_queue()
         used.append(idea["title"])
         db.kv_set("autopilot_used_ideas", json.dumps(used[-200:]))
