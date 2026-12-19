@@ -91,7 +91,8 @@ def accounts_status():
     out = []
     for p in ("youtube", "instagram"):
         a = db.one("SELECT platform,account_name,account_id,status,connected_at FROM accounts WHERE platform=?", (p,))
-        configured = bool(os.environ.get("GOOGLE_CLIENT_ID" if p == "youtube" else "INSTAGRAM_CLIENT_ID"))
+        prefix = "GOOGLE" if p == "youtube" else "INSTAGRAM"
+        configured = bool(os.environ.get(f"{prefix}_CLIENT_ID") and os.environ.get(f"{prefix}_CLIENT_SECRET"))
         out.append(a or {"platform": p, "account_name": None, "status": "disconnected",
                          "oauth_app_configured": configured})
     return out
