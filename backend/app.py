@@ -235,6 +235,12 @@ async def autopilot_run(): return await autopilot.run_autopilot(force=True)
 @app.post("/api/comments/run")
 async def comments_run(): return await autopilot.run_comment_replies()
 
+@app.get("/api/youtube/comments")
+async def youtube_comments(): return await autopilot.youtube_comments()
+
+@app.get("/api/instagram/analytics")
+async def instagram_analytics(): return await autopilot.instagram_analytics()
+
 @app.get("/api/analytics/youtube")
 async def analytics_youtube(): return await autopilot.youtube_analytics()
 

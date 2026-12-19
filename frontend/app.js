@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","AI Assistant","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
+const SECTIONS=["Overview","YouTube Dashboard","Instagram Dashboard","AI Assistant","AI Research","Trending Topics","YouTube Ideas","Instagram Ideas",
 "Script Generator","AI Video Generator","AI Voice Generator","Subtitle Generator","Video Editor",
 "Thumbnail Generator","Content Calendar","Scheduled Posts","Published Videos","Analytics",
 "Google Drive","Account Connections","Automation Settings"];
@@ -14,6 +14,7 @@ $("#menuBtn").onclick=()=>$("#sidebar").classList.toggle("open");
 $("#themeBtn").onclick=()=>{const h=document.documentElement;
   h.dataset.theme=h.dataset.theme==="dark"?"light":"dark";localStorage.theme=h.dataset.theme};
 if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme;
+document.querySelectorAll("#bottomNav button").forEach(b=>b.onclick=()=>{current=b.dataset.s;render()});
 
 const ideaCards=list=>list.length?`<div class="grid">${list.map(i=>`<div class="card">
   <span class="badge">${esc(i.platform)}</span> <span class="badge">${esc(i.category)}</span>
@@ -51,6 +52,8 @@ function ytPanel(y){
 async function render(prefill=""){
   $("#pageTitle").textContent=current;
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.s===current));
+  document.querySelectorAll("#bottomNav button").forEach(b=>b.classList.toggle("active",b.dataset.s===current));
+  window.scrollTo(0,0);
   const c=$("#content"); c.innerHTML=`<div class="card">Loading…</div>`;
   try{
   if(current==="Overview"){const d=await api("/api/overview");
@@ -94,6 +97,39 @@ async function render(prefill=""){
     $("#chatSend").onclick=()=>send();
     $("#chatIn").onkeydown=e=>{if(e.key==="Enter")send()};
     c.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>send(b.dataset.q));
+  }
+  else if(current==="YouTube Dashboard"){
+    c.innerHTML=`<div class="card">⏳ YouTube data la raha hoon…</div>`;
+    const [y,cm]=await Promise.all([api("/api/analytics/youtube").catch(e=>({error:String(e)})),
+                                   api("/api/youtube/comments").catch(e=>({comments:[],error:String(e)}))]);
+    const comments=(cm.comments||[]).map(x=>`<div class="card">
+      <b>${esc(x.author)}</b> <span class="muted">· 👍 ${fmtN(x.likes)} · ${esc((x.published_at||"").slice(0,10))}</span>
+      <p style="margin:6px 0">${esc(x.text)}</p>
+      ${x.assistant_replied?`<p class="muted">🤖 Assistant ka reply: ${esc(x.assistant_reply||"(reply bhej diya gaya)")}</p>`
+        :`<p class="muted">⏳ Reply pending - assistant har 30 minute me jawab deta hai</p>`}
+      ${x.video_id?`<a href="https://youtu.be/${esc(x.video_id)}" target="_blank">Video kholo ↗</a>`:""}</div>`).join("");
+    c.innerHTML=ytPanel(y)+`<h2>💬 Comments ${cm.replied_total?`(assistant ne ab tak ${cm.replied_total} reply kiye)`:""}</h2>`
+      +(cm.error?`<div class="card">⚠ ${esc(cm.error)}</div>`:"")
+      +(comments?`<div style="display:flex;flex-direction:column;gap:11px">${comments}</div>`
+                 :`<div class="card">Abhi koi comment nahi aaya. Videos public hone par comments yahan dikhenge, aur assistant ke reply bhi.</div>`);
+  }
+  else if(current==="Instagram Dashboard"){
+    const d=await api("/api/instagram/analytics").catch(e=>({error:String(e)}));
+    if(!d.connected){c.innerHTML=`<div class="card"><h3>📸 Instagram abhi connected nahi hai</h3>
+      <p class="muted">Connect hote hi yahan professional dashboard dikhega - followers, posts ki ranking, likes, comments.</p>
+      <button class="btn" onclick="current='Account Connections';render()">Account Connections kholo</button></div>`;}
+    else if(d.error){c.innerHTML=`<div class="card">⚠ ${esc(d.error)}</div>`;}
+    else{const pr=d.profile||{};
+      c.innerHTML=`<div class="grid">${[["👥 Followers",fmtN(pr.followers_count)],
+        ["🎬 Posts",fmtN(pr.media_count)],["➕ Following",fmtN(pr.follows_count)],
+        ["📸 Account","@"+esc(pr.username||"")]].map(([k,v])=>
+        `<div class="card"><div class="big">${v}</div><div class="muted">${k}</div></div>`).join("")}</div>
+        <h2>🏆 Posts - likes ke hisaab se ranking</h2>
+        ${(d.posts||[]).length?`<div style="display:flex;flex-direction:column;gap:11px">${d.posts.map((x,i)=>
+          `<div class="card"><b>#${i+1} ${esc((x.caption||x.media_type||"Post").slice(0,90))}</b>
+           <p class="muted">❤️ ${fmtN(x.like_count)} likes · 💬 ${fmtN(x.comments_count)} comments · ${esc((x.timestamp||"").slice(0,10))}<br>
+           <a href="${esc(x.permalink||"#")}" target="_blank">Post kholo ↗</a></p></div>`).join("")}</div>`
+          :`<div class="card">Abhi koi post nahi hai.</div>`}`;}
   }
   else if(current==="AI Research"){
     c.innerHTML=`<div class="card"><p>Free sources: Google Trends RSS + Wikipedia. No API key.

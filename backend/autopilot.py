@@ -167,6 +167,15 @@ async def run_comment_replies(limit=5):
                               json={"snippet": {"parentId": cid, "textOriginal": text}})
             if rr.status_code in (200, 201):
                 replied.append(cid); done.append(cid)
+                log = db.kv_get("comment_reply_log") or []
+                if isinstance(log, str):
+                    try: log = json.loads(log)
+                    except Exception: log = []
+                log.append({"comment_id": cid,
+                            "author": top["snippet"].get("authorDisplayName", ""),
+                            "comment": top["snippet"].get("textOriginal", "")[:300],
+                            "reply": text, "at": db.now()})
+                db.kv_set("comment_reply_log", json.dumps(log[-200:]))
                 db.log("info", "comments", f"Replied to comment {cid}")
             else:
                 db.log("error", "comments", f"Reply failed {rr.status_code}: {rr.text[:200]}")
@@ -235,3 +244,66 @@ async def youtube_analytics():
                 "best": ranked[0] if ranked else None,
                 "worst": ranked[-1] if len(ranked) > 1 else None},
             "videos": ranked}
+
+
+async def youtube_comments(limit=30):
+    """Recent channel comments + which ones the assistant already replied to."""
+    token = await fresh_token("youtube")
+    acct = _account("youtube")
+    if not token or not acct:
+        return {"connected": False, "comments": []}
+    replied = db.kv_get("replied_comment_ids") or []
+    if isinstance(replied, str):
+        try: replied = json.loads(replied)
+        except Exception: replied = []
+    log = db.kv_get("comment_reply_log") or []
+    if isinstance(log, str):
+        try: log = json.loads(log)
+        except Exception: log = []
+    reply_by_id = {x["comment_id"]: x["reply"] for x in log}
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get("https://www.googleapis.com/youtube/v3/commentThreads",
+                        params={"part": "snippet",
+                                "allThreadsRelatedToChannelId": acct["account_id"],
+                                "maxResults": limit, "order": "time"},
+                        headers={"Authorization": f"Bearer {token}"})
+        if r.status_code == 403:
+            return {"connected": True, "comments": [],
+                    "error": "Comments padhne ki permission nahi hai - channel "
+                             "disconnect karke dobara connect karo (force-ssl)."}
+        r.raise_for_status()
+        out = []
+        for item in r.json().get("items", []):
+            sn = item["snippet"]; top = sn["topLevelComment"]["snippet"]
+            cid = sn["topLevelComment"]["id"]
+            out.append({"id": cid, "author": top.get("authorDisplayName", ""),
+                        "text": top.get("textOriginal", ""),
+                        "likes": top.get("likeCount", 0),
+                        "published_at": top.get("publishedAt", ""),
+                        "video_id": sn.get("videoId"),
+                        "replies": sn.get("totalReplyCount", 0),
+                        "assistant_replied": cid in replied,
+                        "assistant_reply": reply_by_id.get(cid)})
+    return {"connected": True, "comments": out,
+            "replied_total": len(replied)}
+
+async def instagram_analytics():
+    token = await fresh_token("instagram")
+    acct = _account("instagram")
+    if not token or not acct:
+        return {"connected": False,
+                "note": "Instagram connected nahi hai. Account Connections se connect karo."}
+    async with httpx.AsyncClient(timeout=60) as c:
+        me = await c.get("https://graph.instagram.com/me",
+                         params={"fields": "username,account_type,media_count,"
+                                           "followers_count,follows_count",
+                                 "access_token": token})
+        if me.status_code != 200:
+            return {"connected": True, "error": f"Instagram API {me.status_code}: {me.text[:200]}"}
+        media = await c.get("https://graph.instagram.com/me/media",
+                            params={"fields": "id,caption,media_type,permalink,"
+                                              "timestamp,like_count,comments_count",
+                                    "limit": 25, "access_token": token})
+        posts = media.json().get("data", []) if media.status_code == 200 else []
+    posts.sort(key=lambda x: (x.get("like_count") or 0), reverse=True)
+    return {"connected": True, "profile": me.json(), "posts": posts}
