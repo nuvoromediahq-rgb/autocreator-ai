@@ -1,0 +1,17 @@
+name: Daily Research
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 08:00 IST daily (UTC)
+  workflow_dispatch:
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - name: Run research (free public sources, no keys)
+        run: python -m backend.research
+      - uses: actions/upload-artifact@v4
+        with: { name: research-db, path: data/autocreator.db, if-no-files-found: ignore }
