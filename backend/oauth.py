@@ -61,36 +61,74 @@ async def drive_callback(code):
     return {"platform": "drive", "account_name": email, "status": "connected"}
 
 def instagram_auth_url():
+    """Instagram API with Unified Login (new Meta apps): Facebook Login for
+    Business dialog with config_id. INSTAGRAM_CLIENT_ID = Meta App ID,
+    INSTAGRAM_CLIENT_SECRET = Meta App Secret, INSTAGRAM_CONFIG_ID =
+    configuration ID from API setup with Unified login."""
     cid = os.environ.get("INSTAGRAM_CLIENT_ID", "")
-    if not cid: raise RuntimeError("INSTAGRAM_CLIENT_ID not set - create your own Meta app (README) and set env vars")
+    cfg = os.environ.get("INSTAGRAM_CONFIG_ID", "")
+    if not cid:
+        raise RuntimeError("INSTAGRAM_CLIENT_ID not set - Meta app ka App ID "
+                           "Render Environment me dalo")
     if not os.environ.get("INSTAGRAM_CLIENT_SECRET", ""):
-        raise RuntimeError("INSTAGRAM_CLIENT_SECRET not set - paste the app secret into the hosting Environment settings (never in chat), save, wait for restart, then connect again")
-    q = {"client_id": cid, "redirect_uri": f"{BASE()}/api/oauth/instagram/callback",
-         "response_type": "code",
-         "scope": "instagram_business_basic,instagram_business_content_publish",
-         # Force re-authentication so a brand-new account can be chosen
-         "auth_type": "reauthenticate", "state": secrets.token_urlsafe(16)}
-    return "https://www.instagram.com/oauth/authorize?" + urllib.parse.urlencode(q)
+        raise RuntimeError("INSTAGRAM_CLIENT_SECRET not set - Meta app ka App "
+                           "Secret Render Environment me dalo (chat me kabhi nahi)")
+    if not cfg:
+        raise RuntimeError("INSTAGRAM_CONFIG_ID not set - Unified login "
+                           "configuration ID Render Environment me dalo")
+    q = {"client_id": cid, "config_id": cfg,
+         "redirect_uri": f"{BASE()}/api/oauth/instagram/callback",
+         "response_type": "code", "prompt": "login",
+         "state": secrets.token_urlsafe(16)}
+    return "https://www.facebook.com/dialog/oauth?" + urllib.parse.urlencode(q)
 
 async def instagram_callback(code):
-    async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.post("https://api.instagram.com/oauth/access_token", data={
-            "client_id": os.environ["INSTAGRAM_CLIENT_ID"],
-            "client_secret": os.environ["INSTAGRAM_CLIENT_SECRET"],
-            "grant_type": "authorization_code",
-            "redirect_uri": f"{BASE()}/api/oauth/instagram/callback", "code": code})
-        r.raise_for_status(); tok = r.json()
-        # Exchange for long-lived token (60 days)
-        lr = await c.get("https://graph.instagram.com/access_token", params={
-            "grant_type": "ig_exchange_token", "client_secret": os.environ["INSTAGRAM_CLIENT_SECRET"],
-            "access_token": tok["access_token"]})
-        access = lr.json().get("access_token", tok["access_token"]) if lr.status_code == 200 else tok["access_token"]
-        me = await c.get("https://graph.instagram.com/me",
-                         params={"fields": "user_id,username", "access_token": access})
-        me.raise_for_status(); me = me.json()
-    _save("instagram", "@" + me.get("username", "instagram"), str(me.get("user_id", "")), access, None, 60*24*3600)
-    return {"platform": "instagram", "account_name": "@" + me.get("username", ""),
-            "account_id": str(me.get("user_id", "")), "status": "connected"}
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get("https://graph.facebook.com/v27.0/oauth/access_token",
+                        params={"client_id": os.environ["INSTAGRAM_CLIENT_ID"],
+                                "client_secret": os.environ["INSTAGRAM_CLIENT_SECRET"],
+                                "redirect_uri": f"{BASE()}/api/oauth/instagram/callback",
+                                "code": code})
+        if r.status_code != 200:
+            raise RuntimeError(f"Instagram token exchange failed: {r.text[:300]}")
+        access = r.json()["access_token"]
+        # Find the shared Instagram professional account
+        ig_id, username = "", ""
+        me = await c.get("https://graph.facebook.com/v27.0/me",
+                         params={"fields": "client_business_id",
+                                 "access_token": access})
+        biz = me.json().get("client_business_id") if me.status_code == 200 else None
+        urls = []
+        if biz:
+            urls.append(f"https://graph.facebook.com/v27.0/{biz}/assigned_instagram_accounts")
+            urls.append(f"https://graph.facebook.com/v27.0/{biz}/owned_instagram_accounts")
+        urls.append("https://graph.facebook.com/v27.0/me/accounts")
+        for u in urls:
+            rr = await c.get(u, params={"fields": "id,username,instagram_business_account{id,username}",
+                                        "access_token": access})
+            if rr.status_code != 200:
+                db.log("warn", "oauth", f"IG lookup {u} -> {rr.status_code} {rr.text[:200]}")
+                continue
+            for item in rr.json().get("data", []):
+                iba = item.get("instagram_business_account") or item
+                if iba.get("id"):
+                    ig_id, username = str(iba["id"]), iba.get("username", "")
+                    break
+            if ig_id:
+                break
+        if ig_id and not username:
+            rr = await c.get(f"https://graph.facebook.com/v27.0/{ig_id}",
+                             params={"fields": "username", "access_token": access})
+            if rr.status_code == 200:
+                username = rr.json().get("username", "")
+    if not ig_id:
+        raise RuntimeError("Instagram account nahi mila - login ke time apna "
+                           "Professional Instagram account select karke share karo")
+    # Unified-login system-user tokens do not expire
+    _save("instagram", "@" + (username or "instagram"), ig_id, access, None,
+          3650 * 24 * 3600)
+    return {"platform": "instagram", "account_name": "@" + username,
+            "account_id": ig_id, "status": "connected"}
 
 def _save(platform, name, aid, access, refresh, expires_in=3600):
     expires_at = (datetime.datetime.now(datetime.timezone.utc)

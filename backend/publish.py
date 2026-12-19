@@ -48,17 +48,17 @@ async def publish_instagram(post, video):
     acct = db.one("SELECT account_id FROM accounts WHERE platform='instagram'")
     ig_id = acct["account_id"]; fname = os.path.basename(video["file_path"])
     async with httpx.AsyncClient(timeout=120) as c:
-        r = await c.post(f"https://graph.instagram.com/v21.0/{ig_id}/media",
+        r = await c.post(f"https://graph.facebook.com/v27.0/{ig_id}/media",
                          data={"media_type": "REELS", "video_url": f"{public_url}/output/{fname}",
                                "caption": f"{post['title']}\n{post['description'] or ''}",
                                "access_token": token})
         r.raise_for_status(); container = r.json()["id"]
         for _ in range(30):  # wait for processing
-            s = await c.get(f"https://graph.instagram.com/v21.0/{container}",
+            s = await c.get(f"https://graph.facebook.com/v27.0/{container}",
                             params={"fields": "status_code", "access_token": token})
             if s.json().get("status_code") == "FINISHED": break
             await asyncio.sleep(10)
-        r2 = await c.post(f"https://graph.instagram.com/v21.0/{ig_id}/media_publish",
+        r2 = await c.post(f"https://graph.facebook.com/v27.0/{ig_id}/media_publish",
                           data={"creation_id": container, "access_token": token})
         r2.raise_for_status(); mid = r2.json()["id"]
     return mid, f"https://www.instagram.com/reel/{mid}/"

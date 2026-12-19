@@ -316,13 +316,14 @@ async def instagram_analytics():
         return {"connected": False,
                 "note": "Instagram connected nahi hai. Account Connections se connect karo."}
     async with httpx.AsyncClient(timeout=60) as c:
-        me = await c.get("https://graph.instagram.com/me",
-                         params={"fields": "username,account_type,media_count,"
+        ig_id = acct.get("account_id")
+        me = await c.get(f"https://graph.facebook.com/v27.0/{ig_id}",
+                         params={"fields": "username,media_count,"
                                            "followers_count,follows_count",
                                  "access_token": token})
         if me.status_code != 200:
             return {"connected": True, "error": f"Instagram API {me.status_code}: {me.text[:200]}"}
-        media = await c.get("https://graph.instagram.com/me/media",
+        media = await c.get(f"https://graph.facebook.com/v27.0/{ig_id}/media",
                             params={"fields": "id,caption,media_type,permalink,"
                                               "timestamp,like_count,comments_count",
                                     "limit": 25, "access_token": token})
