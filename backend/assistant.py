@@ -17,9 +17,10 @@ HELP = ("Main AutoCreator ka assistant hoon 🤖 Tum mujhe ye bol sakte ho:\n"
         "• \"Comments reply karo\" - naye comments ka jawab dunga\n"
         "• \"Analytics\" - channel ke views/subscribers\n"
         "• \"Drive se video uthao\" - Drive ki nayi video/PDF edit karke post karunga\n"
-        "• \"Drive list\" - Drive me kya-kya hai bataunga")
+        "• \"Drive list\" - Drive me kya-kya hai bataunga\n"
+        "• \"Reference jaisi video banao: <topic>\" - Drive wali reference video ki style (pace/colors) me nayi video")
 
-async def _make_video(topic=None):
+async def _make_video(topic=None, style=None):
     lang = autopilot.setting("autopilot_language")
     fmt = autopilot.setting("autopilot_format")
     summary = ""
@@ -30,7 +31,11 @@ async def _make_video(topic=None):
             return "Abhi koi idea nahi mila. Pehle \"Research karo\" bolo."
         topic, summary = idea["title"], idea.get("summary") or ""
     script = script_gen.generate(topic, lang, fmt, summary)
-    video = await asyncio.to_thread(video_mod.render_video, script, fmt, lang, True)
+    if style and style.get("avg_shot_sec"):
+        pace = min(6.0, max(2.5, float(style["avg_shot_sec"])))
+        for sc in script["scenes"]:
+            sc["duration_sec"] = pace
+    video = await asyncio.to_thread(video_mod.render_video, script, fmt, lang, True, None, style)
     pack = seo.make_seo(topic, summary, lang,
                         autopilot.setting("autopilot_niche"), fmt)
     when = (datetime.datetime.now(datetime.timezone.utc)
@@ -50,6 +55,41 @@ async def chat(message):
     m = (message or "").strip()
     low = m.lower()
     try:
+        if "instagram.com" in low or "youtu.be" in low or "youtube.com" in low:
+            return {"reply": ("Link mil gaya partner 🔗 Ek sach baat: Instagram/YouTube "
+                              "link se video direct download karna unke rules ke khilaf hai, "
+                              "isliye main link se copy nahi kar sakta.\n\n"
+                              "Lekin style bilkul waisi bana sakta hoon, free me:\n"
+                              "1. Wo reel apne phone me download karo\n"
+                              "2. Google Drive me naam \"reference\" rakh kar upload karo\n"
+                              "3. Yahan bolo: \"Reference jaisi video banao: <apna topic>\"\n\n"
+                              "Main reference ki editing style analyze karunga - kitni der me "
+                              "scene cut hota hai, colors, format - aur usi style me tumhare "
+                              "topic par nayi original video bana kar post kar dunga.")}
+        if "reference" in low:
+            listing = await drive.list_files()
+            if not listing.get("connected"):
+                return {"reply": "Pehle Google Drive connect karo, phir reference video wahan daalo."}
+            if listing.get("error"):
+                return {"reply": "Drive connected hai lekin " + listing["error"]}
+            vids = [f for f in listing.get("files", []) if f["kind"] == "video"]
+            ref = next((f for f in vids if "reference" in f["name"].lower()
+                        or "ref" in f["name"].lower()), vids[0] if vids else None)
+            if not ref:
+                return {"reply": ("Drive me koi reference video nahi mili. Reel download karke "
+                                  "Drive me \"reference\" naam se upload karo, phir bolo.")}
+            import os, tempfile
+            dest = os.path.join(tempfile.gettempdir(), "ac_reference.mp4")
+            await drive._download(ref["id"], dest)
+            style = await asyncio.to_thread(video_mod.reference_style, dest)
+            topic = None
+            mm = re.search(r"[:\-]\s*(.+)$", m)
+            if mm and len(mm.group(1).strip()) > 3:
+                topic = mm.group(1).strip()
+            head = (f"Reference analyze ho gayi 🎬 \"{ref['name']}\": {style['duration_sec']}s, "
+                    f"{style['cuts']} cuts, har scene ~{style['avg_shot_sec']}s, "
+                    f"colors {', '.join(style['colors'][:3])}. Usi style me bana raha hoon...\n")
+            return {"reply": head + await _make_video(topic, style=style)}
         if any(w in low for w in ["video banao", "video bana", "make video",
                                   "create video", "upload karo", "publish karo"]):
             topic = None

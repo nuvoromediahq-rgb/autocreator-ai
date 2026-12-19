@@ -23,9 +23,9 @@ def font(size):
         if os.path.exists(p): return ImageFont.truetype(p, size)
     return ImageFont.load_default()
 
-def scene_image(text, w, h, idx, path, title=""):
+def scene_image(text, w, h, idx, path, title="", palette=None):
     from PIL import Image, ImageDraw
-    c1, c2 = PALETTES[idx % len(PALETTES)]
+    c1, c2 = palette or PALETTES[idx % len(PALETTES)]
     strip = Image.new("RGB", (1, h))
     for y in range(h):
         t = y / h
@@ -87,7 +87,7 @@ def probe(path):
              "-show_format", "-show_streams", path])
     return json.loads(r.stdout)
 
-def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_path=None):
+def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_path=None, style=None):
     db.init(); os.makedirs(OUT, exist_ok=True)
     # 720p defaults: free hosts (512MB RAM) OOM-crash rendering 1080x1920,
     # which also wipes the ephemeral DB. Still HD for Shorts/Reels.
@@ -99,7 +99,12 @@ def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_
     try:
         clips = []
         for i, sc in enumerate(scenes):
-            img = scene_image(sc["narration"], w, h, i, os.path.join(work, f"s{i}.png"), script["title"])
+            pal = None
+            if style and style.get("colors"):
+                cols = style["colors"]
+                def _rgb(hx): return tuple(int(hx[j:j+2], 16) for j in (1, 3, 5))
+                pal = (_rgb(cols[i % len(cols)]), _rgb(cols[(i + 1) % len(cols)]))
+            img = scene_image(sc["narration"], w, h, i, os.path.join(work, f"s{i}.png"), script["title"], palette=pal)
             clip = os.path.join(work, f"s{i}.mp4"); dur = sc.get("duration_sec", 6)
             run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf",
                  f"scale={w}:{h},zoompan=z='min(zoom+0.0012,1.18)':d={dur*25}:s={w}x{h}:fps=25",
@@ -120,7 +125,7 @@ def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_
                  "-t", str(total), music])
         srt = make_srt(scenes, os.path.join(work, "subs.srt"))
         final = os.path.join(OUT, f"video{vid}.mp4")
-        vf = f"subtitles={srt}:force_style='FontSize=16,PrimaryColour=&Hffffff,Outline=2'" if burn_subtitles else "null"
+        vf = f"subtitles={srt}:force_style='FontSize=20,Bold=1,PrimaryColour=&Hffffff,Outline=3,Shadow=1,MarginV=60'" if burn_subtitles else "null"
         run(["ffmpeg", "-y", "-i", silent, "-i", voice, "-i", music, "-filter_complex",
              f"[0:v]{vf}[v];[1:a]volume=1.0[vo];[2:a]volume=0.25,atrim=0:{total}[mu];"
              f"[vo][mu]amix=inputs=2:duration=first:dropout_transition=0[a]",
@@ -141,16 +146,36 @@ def render_video(script, fmt="short", language="hi", burn_subtitles=True, music_
         db.log("error", "video", f"Video #{vid} failed: {e}"); raise
 
 def reference_style(path):
-    """Extract style metadata only - never copies the reference content."""
-    info = probe(path); v = next((s for s in info["streams"] if s["codec_type"] == "video"), {})
+    """Analyze a reference video's EDIT STYLE only (pace, cuts, colors,
+    format) - never copies its content, frames, audio or text."""
+    import re as _re
+    info = probe(path); v = next((x for x in info["streams"] if x["codec_type"] == "video"), {})
+    dur = float(info["format"].get("duration", 0) or 0)
+    cuts = []
+    try:
+        r = subprocess.run(["ffmpeg", "-i", path, "-vf",
+                            "select='gt(scene,0.35)',showinfo", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=120)
+        cuts = [float(x) for x in _re.findall(r"pts_time:([0-9.]+)", r.stderr)]
+    except Exception:
+        pass
+    shots = len(cuts) + 1
     colors = []
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=1:1",
-                            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                           capture_output=True)
-        colors = ["#%02x%02x%02x" % tuple(r.stdout[:3])] if len(r.stdout) >= 3 else []
-    except Exception: pass
-    return {"duration_sec": float(info["format"].get("duration", 0)),
-            "width": v.get("width"), "height": v.get("height"),
-            "fps": v.get("avg_frame_rate"), "dominant_color_sample": colors,
-            "note": "Style metadata only; reference content is not copied."}
+        for frac in (0.1, 0.3, 0.5, 0.7, 0.9):
+            r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(max(0, dur * frac)),
+                                "-i", path, "-vf", "scale=1:1", "-frames:v", "1",
+                                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                               capture_output=True, timeout=30)
+            if len(r.stdout) >= 3:
+                hx = "#%02x%02x%02x" % tuple(r.stdout[:3])
+                if hx not in colors: colors.append(hx)
+    except Exception:
+        pass
+    w, h = v.get("width") or 0, v.get("height") or 0
+    return {"duration_sec": round(dur, 1), "width": w, "height": h,
+            "vertical": h > w, "fps": v.get("avg_frame_rate"),
+            "cuts": len(cuts), "avg_shot_sec": round(dur / shots, 1) if dur else 0,
+            "colors": colors,
+            "has_audio": any(x["codec_type"] == "audio" for x in info["streams"]),
+            "note": "Style only (pace/colors/format); reference content is not copied."}
