@@ -54,17 +54,39 @@ def status():
             "last_result": db.kv_get("autopilot_last_result"),
             "persistence": db.persistence()}
 
+# Raw Google Trends phrases are search queries, not video topics: single
+# words ('nda') and admin lookups ('rrb ntpc graduate admit card link')
+# make weak titles and ignore the channel niche. Prefer real topics;
+# trending only as a last resort, and skip the admin/fragment ones.
+_JUNK_TREND = ("admit card", "result", "login", "download", " link",
+               "apply online", "vacancy", "syllabus", "answer key",
+               "cut off", "hall ticket")
+
+def _usable_idea(idea):
+    title = (idea.get("title") or "").lower()
+    topic = title.replace("trending now: ", "").replace(" - what happened?", "").strip()
+    if idea.get("category") == "trending":
+        if len(topic.split()) < 2:
+            return False
+        if any(j in topic for j in _JUNK_TREND):
+            return False
+    return bool(topic)
+
 def _pick_idea():
     used = db.kv_get("autopilot_used_ideas") or []
     if isinstance(used, str):
         try: used = json.loads(used)
         except Exception: used = []
     ideas = db.rows("""SELECT * FROM ideas WHERE platform='youtube'
-        ORDER BY CASE category WHEN 'trending' THEN 0 WHEN 'facts' THEN 1
-        WHEN 'education' THEN 2 WHEN 'documentary' THEN 3 ELSE 4 END, id DESC LIMIT 100""")
-    for i in ideas:
-        if i["title"] not in used:
+        ORDER BY CASE category WHEN 'facts' THEN 0 WHEN 'education' THEN 1
+        WHEN 'documentary' THEN 2 WHEN 'storytelling' THEN 3
+        WHEN 'trending' THEN 4 ELSE 5 END, id DESC LIMIT 100""")
+    fresh = [i for i in ideas if i["title"] not in used]
+    for i in fresh:
+        if _usable_idea(i):
             return i, used
+    if fresh:  # only junk/fragment trends left: still publish something
+        return fresh[0], used
     return (ideas[0] if ideas else None), used
 
 async def run_autopilot(force=False):
