@@ -40,9 +40,15 @@ async def list_files():
                                           "thumbnailLink,videoMediaMetadata)"},
                         headers={"Authorization": f"Bearer {token}"})
         if r.status_code == 403:
+            detail = ""
+            try:
+                detail = r.json().get("error", {}).get("message", "")[:220]
+            except Exception:
+                pass
             return {"connected": True, "files": [],
                     "error": "Drive API permission nahi mili - Google Cloud me "
-                             "Google Drive API enable karo, phir reconnect karo"}
+                             "Google Drive API enable karo, phir reconnect karo",
+                    "google_detail": detail}
         r.raise_for_status()
         files = r.json().get("files", [])
     done = set(_processed())
