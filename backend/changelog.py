@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-19", "title": "English videos + better voice 🇺🇸",
+     "detail": "Videos ab English me, American male neural voice (Andrew) tez pace ke saath. Master Animation style jari."},
     {"date": "2026-12-19", "title": "Master Animation style + auto upload 🎬",
      "detail": "Har video ab Master Animated Shorts style me: ajeeb hook, rule of three, turn, hard closer. Autopilot bina permission puche YouTube + Instagram dono par upload karega."},
     {"date": "2026-12-19", "title": "Instagram connect ho gaya 📸",

@@ -6,8 +6,8 @@ from . import db
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.environ.get("OUTPUT_DIR", os.path.join(ROOT, "output"))
 if not os.path.isabs(OUT): OUT = os.path.join(ROOT, OUT)
-VOICES = {"hi": "hi-IN-SwaraNeural", "hi-male": "hi-IN-MadhurNeural",
-          "en": "en-IN-NeerjaNeural", "en-male": "en-IN-PrabhatNeural"}
+VOICES = {"hi": "hi-IN-MadhurNeural", "hi-male": "hi-IN-MadhurNeural",
+          "en": "en-US-AndrewNeural", "en-male": "en-US-AndrewNeural"}
 PALETTES = [((24,18,64),(124,58,237)), ((8,47,73),(14,165,233)), ((69,10,10),(249,115,22)),
             ((5,46,22),(34,197,94)), ((59,7,100),(236,72,153))]
 
@@ -63,7 +63,7 @@ def make_voice(text, language, path):
     """edge-tts (free Microsoft neural voices). Honest fallback: silence + log."""
     voice = VOICES.get(language, VOICES["hi"])
     try:
-        run([sys.executable, "-m", "edge_tts", "--voice", voice, "--text", text,
+        run([sys.executable, "-m", "edge_tts", "--voice", voice, "--rate=+8%", "--text", text,
              "--write-media", path])
         if os.path.getsize(path) > 1000:
             db.log("info", "voice", f"edge-tts voice generated ({voice})"); return True

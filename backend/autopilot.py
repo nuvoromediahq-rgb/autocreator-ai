@@ -15,7 +15,7 @@ DEFAULTS = {
     "autopilot_enabled": "1", "autopilot_time": "10:00",
     "autopilot_times": "09:00,13:00,17:00,21:00",
     "autopilot_niche": "interesting facts education",
-    "autopilot_language": "hi", "autopilot_format": "short",
+    "autopilot_language": "en", "autopilot_format": "short",
     "youtube_privacy": "private", "comment_reply_enabled": "1",
 }
 
