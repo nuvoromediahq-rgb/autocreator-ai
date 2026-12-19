@@ -153,7 +153,12 @@ def yt_start():
 @app.get("/api/oauth/youtube/callback")
 async def yt_cb(code: str = "", error: str = ""):
     if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
-    await oauth.youtube_callback(code); return RedirectResponse("/?connected=youtube")
+    try:
+        await oauth.youtube_callback(code)
+    except Exception as e:
+        db.log("error", "oauth", f"youtube callback failed: {e}")
+        return RedirectResponse("/?oauth_error=youtube_callback_failed")
+    return RedirectResponse("/?connected=youtube")
 
 @app.get("/api/oauth/instagram/start")
 def ig_start():
@@ -163,7 +168,12 @@ def ig_start():
 @app.get("/api/oauth/instagram/callback")
 async def ig_cb(code: str = "", error: str = ""):
     if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
-    await oauth.instagram_callback(code); return RedirectResponse("/?connected=instagram")
+    try:
+        await oauth.instagram_callback(code)
+    except Exception as e:
+        db.log("error", "oauth", f"instagram callback failed: {e}")
+        return RedirectResponse("/?oauth_error=instagram_callback_failed")
+    return RedirectResponse("/?connected=instagram")
 
 @app.post("/api/oauth/{platform}/disconnect")
 async def disconnect(platform: str):

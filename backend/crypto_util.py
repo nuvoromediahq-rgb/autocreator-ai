@@ -1,4 +1,4 @@
-import os
+import os, hashlib, base64
 from cryptography.fernet import Fernet
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -13,7 +13,13 @@ def _fernet():
             key = Fernet.generate_key().decode()
             open(p, "w").write(key); os.chmod(p, 0o600)
             print("WARNING: FERNET_KEY env not set; generated local data/.fernet_key (dev only)")
-    return Fernet(key.encode())
+    try:
+        return Fernet(key.encode())
+    except Exception:
+        # Hosting-generated secrets (e.g. Render generateValue) are not valid
+        # Fernet keys; derive a stable valid key from the secret instead.
+        derived = base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest())
+        return Fernet(derived)
 
 def encrypt(s): return _fernet().encrypt(s.encode()).decode() if s else None
 def decrypt(s): return _fernet().decrypt(s.encode()).decode() if s else None
