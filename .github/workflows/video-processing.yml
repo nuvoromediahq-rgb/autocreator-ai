@@ -1,0 +1,31 @@
+name: Video Processing
+on:
+  workflow_dispatch:
+    inputs:
+      topic: { description: "Video topic", required: true, default: "Why is the sky blue?" }
+      format: { description: "short / reel / long", required: true, default: "short" }
+      language: { description: "hi / en", required: true, default: "hi" }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
+      - run: pip install -r requirements.txt
+      - name: Render video
+        env:
+          TOPIC: ${{ inputs.topic }}
+          FORMAT: ${{ inputs.format }}
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          python - <<'PY'
+          import os
+          from backend import db, script_gen, video
+          db.init()
+          s = script_gen.generate(os.environ["TOPIC"], os.environ["LANGUAGE"], os.environ["FORMAT"])
+          print(video.render_video(s, os.environ["FORMAT"], os.environ["LANGUAGE"]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: rendered-video, path: output/*.mp4 }
