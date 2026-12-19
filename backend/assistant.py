@@ -3,7 +3,7 @@ Rule-based (free, no API token needed) - understands Hindi/Hinglish/English
 commands like "video banao", "research karo", "status batao".
 Honest scope: this is the app's built-in assistant, not an external LLM."""
 import asyncio, re
-from . import db, research, script_gen, seo, autopilot
+from . import db, research, script_gen, seo, autopilot, drive
 from . import video as video_mod
 from .oauth import _account
 from .publish import schedule, run_queue
@@ -15,7 +15,9 @@ HELP = ("Main AutoCreator ka assistant hoon 🤖 Tum mujhe ye bol sakte ho:\n"
         "• \"Research karo\" - naye trending ideas launga\n"
         "• \"Status batao\" - channel + autopilot ki halat\n"
         "• \"Comments reply karo\" - naye comments ka jawab dunga\n"
-        "• \"Analytics\" - channel ke views/subscribers")
+        "• \"Analytics\" - channel ke views/subscribers\n"
+        "• \"Drive se video uthao\" - Drive ki nayi video/PDF edit karke post karunga\n"
+        "• \"Drive list\" - Drive me kya-kya hai bataunga")
 
 async def _make_video(topic=None):
     lang = autopilot.setting("autopilot_language")
@@ -56,6 +58,39 @@ async def chat(message):
             if mm and len(mm.group(1).strip()) > 3:
                 topic = mm.group(1).strip()
             return {"reply": await _make_video(topic)}
+        if "drive" in low:
+            listing = await drive.list_files()
+            if not listing.get("connected"):
+                return {"reply": "Google Drive connected nahi hai partner. "
+                                 "Google Drive section me jaakar pehle connect karo."}
+            if listing.get("error"):
+                return {"reply": "Drive connected hai lekin " + listing["error"]}
+            files = listing.get("files", [])
+            if any(w in low for w in ["list", "kya hai", "dikhao", "batao kya"]):
+                if not files:
+                    return {"reply": "Drive me abhi koi video/PDF nahi hai. "
+                                     "Video upload karke bolo: \"Drive se video uthao\""}
+                lines = "\n".join(
+                    f"• {f['name']} ({f['kind'].upper()}, {f['size_mb']} MB)"
+                    f"{' ✅ processed' if f['processed'] else ''}" for f in files[:10])
+                return {"reply": f"📁 Drive me {len(files)} file hain:\n{lines}"}
+            fresh = [f for f in files if not f["processed"]]
+            if not fresh:
+                if not files:
+                    return {"reply": "Drive me abhi koi video/PDF nahi hai partner. "
+                                     "Pehle Drive me video upload karo, phir bolo "
+                                     "\"Drive se video uthao\" - main edit karke post kar dunga."}
+                return {"reply": "Drive ki saari files pehle hi process ho chuki hain ✅ "
+                                 "Nayi video upload karke phir bolo."}
+            f = fresh[0]
+            r = await drive.process_file(f["id"], f["name"], f["mimeType"], publish=True)
+            pub = [x for x in r.get("publish", []) if x.get("result") == "published"]
+            if pub:
+                return {"reply": (f"Ho gaya partner! 🎉 Drive se \"{f['name']}\" uthayi, "
+                                  f"edit + subtitles + thumbnail + SEO karke publish kar di:\n"
+                                  f"{r['seo_title']}\n{pub[0].get('url', '')}")}
+            return {"reply": (f"Drive wali file edit ho gayi: {r['seo_title']}\n"
+                              "Publish queue me hai, channel connected hai to jald upload hogi.")}
         if "research" in low or "idea" in low or "trending" in low:
             out = await asyncio.to_thread(research.run_research)
             ideas = db.rows("SELECT title FROM ideas ORDER BY id DESC LIMIT 5")

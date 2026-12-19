@@ -73,6 +73,7 @@ async function render(prefill=""){
       <button class="btn ghost" data-q="Research karo">🔍 Research karo</button>
       <button class="btn ghost" data-q="Status batao">📊 Status batao</button>
       <button class="btn ghost" data-q="Analytics">📈 Analytics</button>
+      <button class="btn ghost" data-q="Drive se video uthao">📁 Drive se video uthao</button>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px">
       <input id="chatIn" placeholder="Likho: Video banao: space ke facts" style="margin:0">
