@@ -48,7 +48,8 @@ async def publish_instagram(post, video):
     from .oauth import _account
     acct = _account("instagram") or {}
     ig_id = acct.get("account_id")
-    if not ig_id: raise RuntimeError("Instagram account id nahi mila - reconnect karo"); fname = os.path.basename(video["file_path"])
+    if not ig_id: raise RuntimeError("Instagram account id nahi mila - reconnect karo")
+    fname = os.path.basename(video["file_path"])
     async with httpx.AsyncClient(timeout=120) as c:
         r = await c.post(f"https://graph.facebook.com/v27.0/{ig_id}/media",
                          data={"media_type": "REELS", "video_url": f"{public_url}/output/{fname}",
