@@ -98,9 +98,9 @@ async def instagram_callback(code):
                          params={"fields": "client_business_id",
                                  "access_token": access})
         biz = me.json().get("client_business_id") if me.status_code == 200 else None
-        urls = []
+        # Unified login: shared IG accounts live on the system user
+        urls = ["https://graph.facebook.com/v27.0/me/assigned_instagram_accounts"]
         if biz:
-            urls.append(f"https://graph.facebook.com/v27.0/{biz}/assigned_instagram_accounts")
             urls.append(f"https://graph.facebook.com/v27.0/{biz}/owned_instagram_accounts")
         urls.append("https://graph.facebook.com/v27.0/me/accounts")
         for u in urls:
