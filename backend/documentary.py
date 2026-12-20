@@ -11,7 +11,7 @@ Rendered 720x1280 with PIL frames piped to FFmpeg, upscaled to 1080x1920
 in the same encode (ultrafast, 2 threads - free-host memory safe).
 """
 import os, sys, json, math, asyncio, datetime, subprocess, textwrap, random
-from . import db
+from . import db, studio_core
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.environ.get("OUTPUT_DIR", os.path.join(ROOT, "output"))
@@ -677,20 +677,15 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         for gy in range(60,H,80): d.line([(40,gy),(W-40,gy)], fill=(255,255,255,28), width=2)
         d.rounded_rectangle([48,118,330,168],14,fill=(255,255,255,230))
         d.text((66,130),"DIAGRAM",font=_font(30),fill=(30,27,75))
-    if style in ("cartoon","cinematic"):
-        # colorful environment: hills + skyline silhouettes (not black)
-        d.ellipse([-220,H-330,420,H-40], fill=(22,163,74,190))
-        d.ellipse([330,H-300,W+240,H-30], fill=(13,148,136,190))
-        rnd2 = random.Random(42)
-        x=0
-        while x < W:
-            bw=rnd2.randint(52,96); bh=rnd2.randint(90,220)
-            d.rectangle([x,H-190-bh,x+bw,H-190], fill=(76,29,149,150))
-            for wy in range(H-180-bh,H-210,34):
-                d.rectangle([x+12,wy,x+28,wy+16], fill=(255,214,64,210))
-            x += bw+10
-    if style == "cartoon":
-        _cartoon_character(img, t, accent)
+    # layered environment (fg/mg/bg parallax) when narration implies a place
+    from . import studio_core as _core
+    _env = _core.env_for(line)
+    if _env and kind not in ("hook",):
+        _core.draw_environment(img, _env, t)
+        d = ImageDraw.Draw(img, "RGBA")
+    if style in ("cartoon", "cinematic") or _env:
+        _core.draw_rig(img, t, accent,
+                       state=_core.RIG_STATE_FOR.get(kind, "talk"))
         d = ImageDraw.Draw(img, "RGBA")
     # lower third
     lt = _ease(min(1.0,t/0.5))
@@ -698,10 +693,15 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     d.rounded_rectangle([lx,150,lx+430,206],16,fill=(15,23,60,205))
     d.rectangle([lx,150,lx+14,206],fill=accent)
     d.text((lx+30,163), (topic.get("place") or "THE BLUEPRINT FILES")[:24], font=_font(27), fill=(255,255,255))
-    # smooth zoom/pan camera
-    zoom = 1.0 + 0.045*p
+    # smooth zoom/pan camera + timeline keyframes (zoom% crop/resize, pan start->end)
+    _ed = (topic.get("scene_edits") or [{}]*len(topic["lines"]))[i] if i < len(topic.get("scene_edits") or []) else {}
+    _z0 = float(_ed.get("zoom_start") or _ed.get("zoom") or 100) / 100.0
+    _z1 = float(_ed.get("zoom_end") or _ed.get("zoom") or 100) / 100.0
+    zoom = (1.0 + 0.045*p) * (_z0 + (_z1 - _z0) * _ease(p))
+    zoom = max(1.0, min(2.2, zoom))
     cw,ch = int(W/zoom), int(H/zoom)
-    ox = int((W-cw)*(0.5+0.28*math.sin(i*1.7+p*2.2))); oy = int((H-ch)*p*0.7)
+    _px = float(_ed.get("pan_start") or 0) + (float(_ed.get("pan_end") or 0) - float(_ed.get("pan_start") or 0)) * _ease(p)
+    ox = int((W-cw)*max(0.0, min(1.0, 0.5+0.28*math.sin(i*1.7+p*2.2)+_px/200.0))); oy = int((H-ch)*p*0.7)
     img = img.crop((ox,oy,ox+cw,oy+ch)).resize((W,H), Image.LANCZOS)
     d = ImageDraw.Draw(img, "RGBA")
     # progress bar + brand
@@ -709,7 +709,17 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     d.rounded_rectangle([60, 74, 60 + int((W - 120) * ((i + p) / len(topic["lines"]))), 88], 7,
                         fill=accent)
     subs = topic.get("subs") or []
-    _subtitle(d, subs[i] if i < len(subs) and subs[i] else line, STYLES.get(style,STYLES["vox"])["caption"])
+    _sub = _ed.get("subtitle") or (subs[i] if i < len(subs) and subs[i] else line)
+    _subtitle(d, _sub, STYLES.get(style,STYLES["vox"])["caption"])
+    if _ed.get("overlay"):
+        _kinetic(d, str(_ed["overlay"])[:60], min(1.0, t/0.6), W//2, 300, accent, 44)
+    _tr = str(_ed.get("transition") or "")
+    if _tr == "fade" and t < 0.45:
+        from PIL import Image as _Im
+        img = _Im.blend(_Im.new("RGB", (W, H), (18, 24, 70)), img, t/0.45)
+    elif _tr == "flash" and t < 0.3:
+        from PIL import Image as _Im
+        img = _Im.blend(_Im.new("RGB", (W, H), (255, 255, 255)), img, t/0.3)
     return img
 
 
@@ -761,7 +771,9 @@ def render(topic, work, voice=VOICE, style="vox", landscape=False):
     for i, line in enumerate(lines):
         vf = os.path.join(work, f"v{i}.mp3")
         engines.append(_voice_line(line, vf, voice))
-        durs.append(max(3.2, _probe_dur(vf) + 0.45))
+        _ed = (topic.get("scene_edits") or [{}]*len(lines))[i] if i < len(topic.get("scene_edits") or []) else {}
+        _ov = float(_ed.get("duration_sec") or 0)
+        durs.append(max(1.5, _ov) if _ov else max(3.2, _probe_dur(vf) + 0.45))
         voice_files.append(vf)
     total = sum(durs)
     # voice track: concat lines each padded to its scene duration
@@ -1119,6 +1131,14 @@ def status():
               {"task":"Script/Hindi subtitles","service":("Template+Wikipedia (Zero Token ON)" if zero_token() else "Gemini API key / template fallback"),"cost":"₹0 / free-tier"},
               {"task":"Publish","service":"YouTube + Instagram official APIs","cost":"₹0"},
               {"task":"Muse subscription","service":"No official API - use nahi hoti","cost":"₹0"}],
+            "stages": st.get("stages"), "identity": st.get("identity"),
+            "capacity": studio_core.capacity(),
+            "unique_metrics": studio_core.unique_metrics(),
+            "tech_note": studio_core.TECH_NOTE,
+            "render_worker": (os.environ.get("RENDER_WORKER_URL") or
+                              "not set - local PIL+FFmpeg engine; Blender/Remotion/"
+                              "Motion Canvas ke liye alag worker server chahiye "
+                              "(RENDER_WORKER_URL env set karo)"),
             "hosting_note": "Free Render server idle par so jata hai; 24/7 nahi hai. Slots server jaagne par catch-up hote hain.",
             "claude_note": "Muse subscription ka koi official API nahi hai jisse "
                            "website video bana sake. System free server rendering + "
@@ -1141,6 +1161,26 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
     if _running:
         return {"ok": False, "error": "Documentary already ban rahi hai"}
     _running = True
+    # Optional external rendering worker (Blender/Remotion/Motion Canvas host):
+    # set RENDER_WORKER_URL to delegate; unset = local PIL+FFmpeg engine.
+    _worker = os.environ.get("RENDER_WORKER_URL", "").strip()
+    if _worker and topic_text != "__last__":
+        try:
+            import urllib.request as _rq
+            _payload = json.dumps({"topic": topic_text, "mode": mode,
+                                   "duration": duration, "voice": voice,
+                                   "style": style}).encode()
+            _req = _rq.Request(_worker.rstrip("/") + "/render", data=_payload,
+                               headers={"Content-Type": "application/json"})
+            with _rq.urlopen(_req, timeout=20) as _r:
+                _res = json.loads(_r.read().decode() or "{}")
+            if _res.get("ok"):
+                _running = False
+                _set_status(state="delegated", last_result={"ok": True,
+                            "worker": _worker, "result": _res})
+                return {"ok": True, "delegated_to_worker": _worker, "result": _res}
+        except Exception as e:
+            db.log("warn", "documentary", f"Render worker fail, local engine: {e}")
     voice_id = VOICES.get(str(voice).lower(), VOICE)
     style = style if style in STYLES else "vox"
     if duration not in DURATIONS: duration = "short"
@@ -1189,7 +1229,14 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
         else:
             note = "English subtitles"
     note = (note or "") + cap_note
-    _set_status(note=note)
+    from . import studio_core as _core
+    _stages = {}
+    def _stage(name):
+        _stages[name] = db.now(); _set_status(stages=dict(_stages))
+    for _n in ("research", "script", "storyboard"):
+        _stage(_n)
+    identity = _core.content_identity(topic, style)
+    _set_status(note=note, identity=identity)
     db.kv_set("documentary_last_topic", json.dumps(topic))
     db.kv_set("documentary_storyboard", json.dumps(storyboard(topic, style=style)))
     _set_status(state="rendering", topic=topic["title"], mode=mode, last_error=None)
@@ -1200,7 +1247,11 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             "INSERT INTO videos(script_id,title,format,status,created_at,updated_at)"
             " VALUES(NULL,?,'short','rendering',?,?)", (topic["title"], db.now(), db.now()))
         work = os.path.join(OUT, f"doc{vid}")
+        _stage("animation"); _stage("voice")
+        _t0 = __import__("time").time()
         res = await asyncio.to_thread(render, topic, work, voice_id, style, DURATIONS[duration]["landscape"])
+        _core.record_render_time(__import__("time").time() - _t0)
+        _stage("render")
         final = os.path.join(OUT, f"video{vid}.mp4")
         os.replace(res["file"], final)
         thumb = os.path.join(OUT, f"thumb{vid}.jpg")
@@ -1224,11 +1275,25 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
         except Exception as e:
             db.log("warn","documentary",f"SEO/thumb/SRT pack failed: {e}")
             seo_pack = None
+        _stage("quality_check")
+        qc = _core.qc_check(final, topic,
+                            [scene_kind(topic, i, style) for i in range(len(topic["lines"]))],
+                            identity)
+        db.kv_set("documentary_motion_plan",
+                  json.dumps(_core.motion_plan(topic, style, res.get("scene_durs"))))
         result = {"ok": True, "video_id": vid, "topic": topic["title"],
                   "preview": preview, "published": [], "note": note,
-                  "duration_mode": duration, "voice": voice_id, "style": style}
+                  "duration_mode": duration, "voice": voice_id, "style": style,
+                  "identity": identity, "qc": qc, "stages": dict(_stages)}
         _usage_bump()
+        if mode == "publish" and not qc["passed"]:
+            mode = "test"
+            result["note"] = (note + " QC fail/duplicate - publish roka gaya, "
+                              "sirf preview bana.").strip()
+            _core.ledger_add({**identity, "topic": topic["title"], "at": db.now(),
+                              "published": False, "rejected": True, "qc": qc["passed"]})
         if mode == "publish":
+            _stage("publish")
             from . import publish
             if seo_pack:
                 title, desc, tags = seo_pack["title"], seo_pack["description"], seo_pack["tags"]
@@ -1250,6 +1315,10 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             except Exception as e:
                 result["thumbnail_upload"] = {"ok": False, "error": str(e)[:300]}
             _mark_slot_done()
+        _core.ledger_add({**identity, "topic": topic["title"], "at": db.now(),
+                          "published": bool(result["published"]) and any(
+                              x.get("result") == "published" for x in result["published"]),
+                          "rejected": False, "qc": qc["passed"], "mode": mode})
         _history_add({"topic": topic["title"], "at": db.now(), "mode": mode,
                       "thumb": preview["thumb"], "url": preview["url"],
                       "duration_sec": preview["duration_sec"],

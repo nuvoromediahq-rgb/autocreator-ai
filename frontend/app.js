@@ -2,11 +2,11 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","AI Command Center","Motion Plan","Timeline Editor","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
 const NAV_LABELS={"Overview":"🏠 Dashboard","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
 "Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts",
 "Documentary Studio":"🎬 Create Documentary","Voice Studio":"🎙 Voice Studio","Video Editor":"✂️ Video Editor / Library","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
-"Viral Analysis":"📉 Viral Analysis","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
+"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -487,6 +487,130 @@ async function render(prefill=""){
       const r=await api("/api/publish/run-queue",{method:"POST"});
       $("#agRetryMsg").textContent="Result: "+JSON.stringify(r).slice(0,300)};
     }
+  }
+
+  else if(current==="AI Command Center"){
+    const h=await api("/api/command-center/history").catch(()=>({history:[],examples:[]}));
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">🧠 AI Command Center</h2>
+    <p class="muted">Hindi / English / Hinglish command do — asal action hoga, sirf salah nahi.
+    Publish ke liye confirm lagega.</p></div>
+    <div class="card"><label>⌨ Command</label>
+    <input id="ccIn" placeholder="e.g. documentary banao: Dyatlov Pass / cinematic karo / queue dikhao">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    ${(h.examples||[]).map(e=>`<button class="btn ghost ccEx" data-x="${esc(e)}" style="margin:0">${esc(e)}</button>`).join("")}</div>
+    <button class="btn" id="ccRun" style="margin-top:10px">▶ Command chalao</button>
+    <p id="ccMsg" class="muted"></p><pre id="ccOut" style="white-space:pre-wrap"></pre></div>
+    <h2>🕘 Action history</h2><div class="card">${(h.history||[]).slice().reverse().map(x=>
+      `<p style="margin:6px 0">${x.ok?"✅":"⚠"} <b>${esc(x.command)}</b><br><span class="muted">${esc(x.reply||"")}</span></p>`).join("")||"Abhi koi command nahi chali."}</div>`;
+    document.querySelectorAll(".ccEx").forEach(b=>b.onclick=()=>{$("#ccIn").value=b.dataset.x});
+    $("#ccRun").onclick=async()=>{
+      const text=$("#ccIn").value.trim(); if(!text)return;
+      $("#ccMsg").textContent="⏳ Chal raha hai…";
+      let r=await api("/api/command-center",{method:"POST",body:JSON.stringify({text})}).catch(e=>({reply:String(e)}));
+      if(r.needs_confirm && confirm("Publish confirm karo?"))
+        r=await api("/api/command-center",{method:"POST",body:JSON.stringify({text,confirm:true})});
+      $("#ccMsg").textContent=(r.ok?"✅ ":"⚠ ")+(r.reply||"");
+      $("#ccOut").textContent=r.queue?JSON.stringify(r.queue,null,1):(r.capacity?JSON.stringify(r.capacity,null,1):"");
+      setTimeout(()=>{if(current==="AI Command Center")render()},2500)};
+  }
+  else if(current==="Motion Plan"){
+    const [plan,cap]=await Promise.all([api("/api/documentary/motion-plan").catch(()=>({scenes:[]})),
+      api("/api/documentary/capacity").catch(()=>({}))]);
+    const cp=cap.capacity||{}, um=cap.unique_metrics||{};
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">🎞 Motion Plan</h2>
+    <p class="muted">${esc(plan.topic||"")} · style ${esc(plan.style||"")} · engine ${esc(plan.engine||"PIL+FFmpeg")}
+    · valid: ${plan.valid?"✅":"—"}</p></div>
+    ${(plan.scenes||[]).map(sc=>`<div class="card"><b>${esc(sc.id)}</b> · ${esc(sc.environmentId)}
+      · character: ${esc((sc.characters||[])[0]?.state||"")} (${esc((sc.characters||[])[0]?.expression||"")})
+      · camera ${esc(sc.camera?.movement||"")} · SFX ${esc((sc.soundEffects||[]).join(","))}
+      <p class="muted" style="margin:5px 0">🎙 ${esc(sc.narration)}</p>
+      <p class="muted">Objects: ${(sc.objects||[]).map(o=>esc(o.assetId)+"/"+esc(o.action)).join(", ")}
+      · ${sc.durationFrames} frames</p></div>`).join("")||`<div class="card">${esc(plan.note||"Pehle documentary banao")}</div>`}
+    <h2>⚙ Capacity (asal numbers)</h2><div class="card">
+      <p>CPU cores: <b>${cp.cpu_cores??"—"}</b> · RAM: <b>${cp.ram_mb?cp.ram_mb+" MB":"—"}</b> · GPU: <b>${esc(cp.gpu||"none")}</b></p>
+      <p>Ek short render average: <b>${cp.avg_render_sec_per_short??"—"} sec</b> (${cp.render_samples||0} samples)
+      · 24x7 theoretical: <b>${cp.theoretical_videos_per_day_24x7??"—"}/day</b></p>
+      <p>Practical abhi: ${esc(cp.practical_now||"")}</p>
+      <p class="muted">🎯 1000/day target: ${esc(cp.target_1000_per_day||"")}</p>
+      <p>Unique generated: <b>${um.unique_generated||0}</b> · unique published: <b>${um.unique_published||0}</b>
+      · duplicate/QC rejected: <b>${um.rejected_duplicate_qc||0}</b> · cost/video: ${esc(cp.cost_per_video||"₹0")}</p>
+      <p class="muted">🛠 ${esc(cap.tech_note||"")}</p></div>`;
+  }
+  else if(current==="Timeline Editor"){
+    const tl=await api("/api/documentary/timeline").catch(()=>({scenes:[]}));
+    let scenes=(tl.scenes||[]).map(x=>({narration:x.narration||"",duration_sec:x.duration_sec||5,
+      zoom_start:x.zoom_start||100,zoom_end:x.zoom_end||100,pan_start:x.pan_start||0,pan_end:x.pan_end||0,
+      transition:x.transition||"whoosh",overlay:x.overlay||"",subtitle:x.subtitle||""}));
+    const draw=()=>{
+      c.innerHTML=`<div class="hero"><h2 class="hero-title">🎬 Timeline Editor</h2>
+      <p class="muted">${esc(tl.topic||"")} · cut/trim, split, duplicate, delete, reorder,
+      zoom/pan keyframes, transition, overlay, subtitle — autosave hota hai.
+      Preview regenerate edited scenes se hoga. Lip-sync approximate hai (amplitude proxy).</p></div>
+      <div class="card"><b>🎚 Tracks</b>
+      ${["🎬 Video","🎙 Voice","🎵 Music","💥 SFX","🇮🇳 Subtitle"].map((tr,i)=>
+        `<div style="display:flex;gap:6px;align-items:center;margin:5px 0"><span style="width:86px" class="muted">${tr}</span>
+        <div style="flex:1;display:flex;gap:3px">${scenes.map((sc,j)=>
+          `<div title="Scene ${j+1}" style="flex:${Math.max(1,sc.duration_sec)};height:20px;border-radius:5px;background:${["#7c3aed","#f97316","#0d9488","#dc2626","#2563eb"][i]};opacity:.85"></div>`).join("")}</div></div>`).join("")}
+      <label>🔊 Voice volume</label><input type="range" id="tlVv" min="0" max="1.5" step="0.05" value="1">
+      <label>🎵 Music volume / fade</label><input type="range" id="tlVm" min="0" max="1" step="0.05" value="0.55">
+      <label>💥 SFX volume</label><input type="range" id="tlVs" min="0" max="1" step="0.05" value="0.35"></div>
+      ${scenes.map((sc,i)=>`<div class="card"><b>Scene ${i+1}</b>
+        <textarea data-f="narration" data-i="${i}" rows="2">${esc(sc.narration)}</textarea>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+        <div><label>✂ Trim duration (sec)</label><input type="number" step="0.5" min="1.5" data-f="duration_sec" data-i="${i}" value="${sc.duration_sec}"></div>
+        <div><label>🔍 Zoom start %</label><input type="number" min="100" max="220" data-f="zoom_start" data-i="${i}" value="${sc.zoom_start}"></div>
+        <div><label>🔍 Zoom end %</label><input type="number" min="100" max="220" data-f="zoom_end" data-i="${i}" value="${sc.zoom_end}"></div>
+        <div><label>↔ Pan start</label><input type="number" min="-100" max="100" data-f="pan_start" data-i="${i}" value="${sc.pan_start}"></div>
+        <div><label>↔ Pan end</label><input type="number" min="-100" max="100" data-f="pan_end" data-i="${i}" value="${sc.pan_end}"></div>
+        <div><label>🎞 Transition</label><select data-f="transition" data-i="${i}">
+          ${["whoosh","fade","flash","none"].map(x=>`<option ${sc.transition===x?"selected":""}>${x}</option>`).join("")}</select></div></div>
+        <label>🔤 Text overlay</label><input data-f="overlay" data-i="${i}" value="${esc(sc.overlay)}">
+        <label>🇮🇳 Subtitle (khaali = auto)</label><input data-f="subtitle" data-i="${i}" value="${esc(sc.subtitle)}">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn ghost tlBtn" data-a="up" data-i="${i}" style="margin:0">⬆</button>
+          <button class="btn ghost tlBtn" data-a="down" data-i="${i}" style="margin:0">⬇</button>
+          <button class="btn ghost tlBtn" data-a="split" data-i="${i}" style="margin:0">✂ Split</button>
+          <button class="btn ghost tlBtn" data-a="dup" data-i="${i}" style="margin:0">⧉ Duplicate</button>
+          <button class="btn ghost tlBtn" data-a="del" data-i="${i}" style="margin:0">🗑 Delete</button>
+        </div></div>`).join("")}
+      <div class="card"><p id="tlMsg" class="muted"></p>
+      <button class="btn" id="tlSave">💾 Save (autosave bhi hai)</button>
+      <button class="btn ghost" id="tlUndo">↩ Undo</button>
+      <button class="btn ghost" id="tlRedo">↪ Redo</button>
+      <button class="btn" id="tlRegen">🔁 Edited preview regenerate karo</button></div>`;
+      const collect=()=>{document.querySelectorAll("[data-f]").forEach(el=>{
+        const i=+el.dataset.i,f=el.dataset.f;
+        scenes[i][f]=["duration_sec","zoom_start","zoom_end","pan_start","pan_end"].includes(f)?+el.value:el.value})};
+      let saveT=null;
+      const autosave=()=>{collect();clearTimeout(saveT);saveT=setTimeout(async()=>{
+        await api("/api/documentary/timeline",{method:"POST",
+          body:JSON.stringify({scenes,topic:tl.topic||""})}).catch(()=>{});
+        const m=$("#tlMsg"); if(m)m.textContent="💾 Autosaved "+new Date().toLocaleTimeString()},900)};
+      document.querySelectorAll("[data-f]").forEach(el=>el.oninput=autosave);
+      document.querySelectorAll(".tlBtn").forEach(b=>b.onclick=()=>{collect();const i=+b.dataset.i,a=b.dataset.a;
+        if(a==="up"&&i>0)[scenes[i-1],scenes[i]]=[scenes[i],scenes[i-1]];
+        if(a==="down"&&i<scenes.length-1)[scenes[i+1],scenes[i]]=[scenes[i],scenes[i+1]];
+        if(a==="del")scenes.splice(i,1);
+        if(a==="dup")scenes.splice(i+1,0,{...scenes[i]});
+        if(a==="split"){const w=scenes[i].narration.split(" ");const h=Math.ceil(w.length/2);
+          const second={...scenes[i],narration:w.slice(h).join(" ")||scenes[i].narration};
+          scenes[i]={...scenes[i],narration:w.slice(0,h).join(" ")};scenes.splice(i+1,0,second)}
+        draw();autosave()});
+      $("#tlSave").onclick=async()=>{collect();
+        for(const [id,key] of [["tlVv","vol_voice"],["tlVm","vol_music"],["tlVs","vol_sfx"]])
+          await api("/api/settings",{method:"POST",body:JSON.stringify({key,value:String($("#"+id).value)})});
+        await api("/api/documentary/timeline",{method:"POST",body:JSON.stringify({scenes,topic:tl.topic||""})});
+        $("#tlMsg").textContent="✅ Save ho gaya"};
+      $("#tlUndo").onclick=async()=>{const r=await api("/api/documentary/timeline/undo",{method:"POST"});
+        $("#tlMsg").textContent=r.ok?"↩ Undo ho gaya - refresh karo":("⚠ "+(r.error||"")); if(r.ok)setTimeout(render,600)};
+      $("#tlRedo").onclick=async()=>{const r=await api("/api/documentary/timeline/redo",{method:"POST"});
+        $("#tlMsg").textContent=r.ok?"↪ Redo ho gaya - refresh karo":("⚠ "+(r.error||"")); if(r.ok)setTimeout(render,600)};
+      $("#tlRegen").onclick=async()=>{collect();
+        await api("/api/documentary/timeline",{method:"POST",body:JSON.stringify({scenes,topic:tl.topic||""})});
+        const r=await api("/api/documentary/timeline/regenerate",{method:"POST"}).catch(e=>({note:String(e)}));
+        $("#tlMsg").textContent="⏳ "+(r.note||"Preview ban raha hai")};
+    };
+    draw();
   }
   else if(current==="Usage Monitor"){
     const doc=await api("/api/documentary/status").catch(()=>({}));

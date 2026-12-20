@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -425,6 +425,81 @@ async def documentary_viral():
 @app.get("/api/documentary/agent")
 def documentary_agent():
     return studio.agent_status()
+
+class CommandIn(BaseModel): text: str = ""; confirm: bool = False
+class TimelineIn(BaseModel): scenes: list = []; topic: str = ""
+
+@app.post("/api/command-center")
+async def command_center(c: CommandIn):
+    return await studio_core.run_command(c.text, confirm=c.confirm)
+
+@app.get("/api/command-center/history")
+def command_history():
+    return {"history": studio_core._cmd_history()[-20:],
+            "examples": ["documentary banao: Dyatlov Pass", "cinematic karo",
+                         "voice aria karo", "music kam karo", "queue dikhao",
+                         "status batao", "thumbnail banao", "capacity batao"]}
+
+@app.get("/api/documentary/motion-plan")
+def motion_plan():
+    plan = documentary._kv_json("documentary_motion_plan")
+    if plan: return plan
+    topic = documentary._kv_json("documentary_last_topic")
+    if topic and topic.get("lines"):
+        return studio_core.motion_plan(topic, db.get_setting("documentary_style","vox"))
+    return {"scenes": [], "note": "Abhi motion plan nahi bana - pehle documentary banao"}
+
+@app.get("/api/documentary/capacity")
+def documentary_capacity():
+    return {"capacity": studio_core.capacity(),
+            "unique_metrics": studio_core.unique_metrics(),
+            "tech_note": studio_core.TECH_NOTE}
+
+@app.get("/api/documentary/timeline")
+def timeline_get():
+    cur = studio_core.timeline_get()
+    if cur: return cur
+    sb = documentary._kv_json("documentary_storyboard") or {}
+    scenes = [{"narration": x.get("narration",""), "duration_sec": x.get("duration_sec",5),
+               "kind": x.get("kind","")} for x in sb.get("scenes", [])]
+    return {"topic": sb.get("topic",""), "scenes": scenes,
+            "note": "Storyboard se liya gaya - edit karke save karo"}
+
+@app.post("/api/documentary/timeline")
+def timeline_save(t: TimelineIn):
+    scenes = [x for x in t.scenes if str(x.get("narration","")).strip()]
+    if len(scenes) < 2: raise HTTPException(400, "Kam se kam 2 scenes rakho")
+    return studio_core.timeline_save(scenes, t.topic)
+
+@app.post("/api/documentary/timeline/undo")
+def timeline_undo():
+    return studio_core.timeline_undo()
+
+@app.post("/api/documentary/timeline/redo")
+def timeline_redo():
+    return studio_core.timeline_redo()
+
+@app.post("/api/documentary/timeline/regenerate")
+async def timeline_regen():
+    if documentary.status()["running"]:
+        raise HTTPException(409, "Documentary already ban rahi hai")
+    cur = studio_core.timeline_get()
+    if not cur or not cur.get("scenes"):
+        raise HTTPException(400, "Pehle timeline save karo")
+    saved = documentary._kv_json("documentary_last_topic") or {}
+    topic = dict(saved)
+    topic.setdefault("id", "edited"); topic.setdefault("stamp", "EDITED")
+    topic.setdefault("place", ""); topic.setdefault("tags", "documentary")
+    topic["title"] = cur.get("topic") or saved.get("title") or "Edited Documentary"
+    topic["lines"] = [x["narration"] for x in cur["scenes"]]
+    topic["scene_edits"] = cur["scenes"]
+    topic.pop("subs", None)
+    db.kv_set("documentary_last_topic", json.dumps(topic))
+    asyncio.create_task(documentary.generate_and_publish(
+        "test", topic_text="__last__",
+        voice=db.get_setting("documentary_voice","aria"),
+        style=db.get_setting("documentary_style","vox")))
+    return {"ok": True, "note": "Edited scenes se preview ban raha hai - Testing Video me dikhega"}
 
 @app.post("/api/comments/run")
 async def comments_run(): return await autopilot.run_comment_replies()
