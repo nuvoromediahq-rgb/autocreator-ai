@@ -2,10 +2,10 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","Documentary Studio","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
-const NAV_LABELS={"Overview":"🏠 Home","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
+const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const NAV_LABELS={"Overview":"🏠 Dashboard","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
 "Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts",
-"Documentary Studio":"🎬 Documentary Studio","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
+"Documentary Studio":"🎬 Create Documentary","Voice Studio":"🎙 Voice Studio","Video Editor":"✂️ Video Editor / Library","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
 "Viral Analysis":"📉 Viral Analysis","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
@@ -58,10 +58,10 @@ async function render(prefill=""){
   const c=$("#content"); c.innerHTML=`<div class="card">Loading…</div>`;
   try{
   if(current==="Overview"){
-    const [d,st,pub,doc]=await Promise.all([api("/api/overview"),
+    const [d,st,pub,doc,dash]=await Promise.all([api("/api/overview"),
       api("/api/autopilot/status").catch(()=>({})),
       api("/api/published").catch(()=>[]),
-      api("/api/documentary/status").catch(()=>({}))]);
+      api("/api/documentary/status").catch(()=>({})),api("/api/documentary/dashboard").catch(()=>({}))]);
     const docOn=doc.enabled===true;
     const nowIST=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
     const slots=((doc.slots_ist&&doc.slots_ist.length)?doc.slots_ist:(st.times_ist||[])).slice().sort();
@@ -88,6 +88,13 @@ async function render(prefill=""){
       🌐 ${st.language==="en"?"English":"Hindi"} · 🔓 YouTube ${esc(st.youtube_privacy||"")}</p>
     </div>
 
+    <div class="grid" style="margin-top:16px">
+      ${[["🎬 Generated total",dash.generated_total||0],["⏳ Processing",dash.processing?("1 · "+esc(dash.topic||"")):0],
+         ["✅ Ready preview",dash.ready_preview?"Haan":"Nahi"],["📅 Scheduled",dash.scheduled||0],
+         ["🚀 Published",dash.published||0],["⚠ Failed jobs",dash.failed||0],
+         ["🤖 Automation",dash.automation_on?"ON":"OFF"],["💸 Aaj generated",(dash.usage||{}).today||0]]
+        .map(([k,v])=>`<div class="card stat"><div class="big" style="font-size:27px">${v}</div><div class="muted">${k}</div></div>`).join("")}
+    </div>
     <h2>🎬 Documentary Studio</h2>
     <div class="card">
       <p class="muted">Topic likho — research, script, colorful VOX-style animation
@@ -229,6 +236,138 @@ async function render(prefill=""){
       .catch(e=>{const el=$("#ytPerf");if(el)el.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`})}
 
   else if(current==="Documentary Studio"){current="Overview";render()}
+
+  else if(current==="Voice Studio"){
+    const cat=await api("/api/voice/catalog").catch(()=>({voices:[],settings:{}}));
+    const ss=cat.settings||{};
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">🎙 Voice Studio</h2>
+    <p class="muted">Har voice ka ▶ PLAY dabao — asal awaaz sunegi, fake nahi.
+    Provider: ${esc(cat.provider||"edge-tts")}. ${esc(cat.limits||"")}</p></div>
+    <div class="card"><h3>🎛 Narration controls</h3>
+      <label>Bolne ki style</label>
+      <select id="vsStyle">${Object.keys(cat.narration_styles||{}).map(k=>
+        `<option value="${k}" ${ss.narration_style===k?"selected":""}>${k}</option>`).join("")}</select>
+      <label>Speed (rate %): <b id="vsRateV">${ss.voice_rate??-5}</b></label>
+      <input type="range" id="vsRate" min="-30" max="30" value="${ss.voice_rate??-5}">
+      <label>Pitch (Hz): <b id="vsPitchV">${ss.voice_pitch??2}</b></label>
+      <input type="range" id="vsPitch" min="-15" max="15" value="${ss.voice_pitch??2}">
+      <label>Preview line</label>
+      <input id="vsText" value="In February 1959, nine hikers ran into the snow. Barefoot. Nobody knows why.">
+      <button class="btn" id="vsSave">💾 Controls save karo</button>
+      <p id="vsMsg" class="muted"></p></div>
+    <div class="grid">${(cat.voices||[]).map(v=>`<div class="card">
+      <h3>${esc(v.name)} ${ss.default_voice===v.id?"✅ default":""}</h3>
+      <p class="muted">${esc(v.language)} · ${esc(v.accent)} · ${esc(v.gender)}<br>${esc(v.style)}</p>
+      <button class="btn" data-play="${esc(v.voice)}">▶ PLAY suno</button>
+      <button class="btn ghost" data-default="${esc(v.id)}">Default banao</button>
+      <audio controls preload="none" style="width:100%;margin-top:8px;display:none"></audio>
+    </div>`).join("")}</div>`;
+    const styles=cat.narration_styles||{};
+    $("#vsStyle").onchange=e=>{const st=styles[e.target.value];if(!st)return;
+      $("#vsRate").value=st.rate;$("#vsPitch").value=st.pitch;
+      $("#vsRateV").textContent=st.rate;$("#vsPitchV").textContent=st.pitch};
+    $("#vsRate").oninput=e=>$("#vsRateV").textContent=e.target.value;
+    $("#vsPitch").oninput=e=>$("#vsPitchV").textContent=e.target.value;
+    $("#vsSave").onclick=async()=>{
+      for(const [k,v] of [["narration_style",$("#vsStyle").value],
+        ["voice_rate",$("#vsRate").value],["voice_pitch",$("#vsPitch").value]])
+        await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:String(v)})});
+      $("#vsMsg").textContent="✅ Save ho gaya — agli documentary me yahi speed/pitch lagegi."};
+    c.querySelectorAll("[data-play]").forEach(b=>b.onclick=async()=>{
+      const audio=b.parentElement.querySelector("audio");
+      b.textContent="⏳ Awaaz ban rahi hai…";b.disabled=true;
+      try{const r=await api("/api/voice/preview",{method:"POST",body:JSON.stringify(
+        {text:$("#vsText").value,language:b.dataset.play,
+         rate:+$("#vsRate").value,pitch:+$("#vsPitch").value})});
+        if(!r.ok)throw new Error("voice preview fail — server par edge-tts check karo");
+        audio.src=r.file+"?t="+Date.now();audio.style.display="block";await audio.play();
+        b.textContent="▶ PLAY suno";
+      }catch(e){b.textContent="⚠ "+e.message}
+      b.disabled=false});
+    c.querySelectorAll("[data-default]").forEach(b=>b.onclick=async()=>{
+      await api("/api/settings",{method:"POST",body:JSON.stringify(
+        {key:"documentary_voice",value:b.dataset.default})});render()});
+  }
+  else if(current==="Video Editor"){
+    const [doc,sb]=await Promise.all([api("/api/documentary/status").catch(()=>({})),
+      api("/api/documentary/storyboard").catch(()=>({scenes:[]}))]);
+    const ss=doc.studio_settings||{};
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">✂️ Video Editor / Library</h2>
+    <p class="muted">Latest documentary yahin dekho, settings badal kar naya version banao.
+    Purani versions history me safe rehti hain. Automation band nahi hoti.</p></div>
+    <div class="card">
+      ${doc.preview&&doc.preview.url?`<video controls playsinline preload="metadata"
+        poster="${esc(doc.preview.thumb||"")}" src="${esc(doc.preview.url)}"
+        style="width:100%;max-width:340px;aspect-ratio:9/16;border-radius:16px;display:block;margin:0 auto;background:#0f172a"></video>
+        <p style="text-align:center"><b>${esc(doc.preview.topic||"")}</b></p>`
+        :`<p class="muted">Abhi preview nahi hai — pehle documentary banao.</p>`}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>🎙 Voice</label><select id="edVoice">
+          ${(doc.voices||[]).map(v=>`<option value="${esc(v.id)}" ${ss.default_voice===v.id?"selected":""}>${esc(v.name)} (${esc(v.accent)})</option>`).join("")}
+        </select></div>
+        <div><label>🎨 Style</label><select id="edStyle">
+          ${(doc.styles||[]).map(v=>`<option value="${esc(v.id)}">${esc(v.label)}</option>`).join("")}
+        </select></div>
+      </div>
+      <label>🔊 Voice volume: <b id="edVv">${ss.vol_voice??1}</b></label>
+      <input type="range" id="edVolVoice" min="0" max="1.5" step="0.05" value="${ss.vol_voice??1}">
+      <label>🎵 Music volume: <b id="edVm">${ss.vol_music??0.55}</b></label>
+      <input type="range" id="edVolMusic" min="0" max="1" step="0.05" value="${ss.vol_music??0.55}">
+      <label>💥 Sound effects volume: <b id="edVs">${ss.vol_sfx??0.35}</b></label>
+      <input type="range" id="edVolSfx" min="0" max="1" step="0.05" value="${ss.vol_sfx??0.35}">
+      <label>🇮🇳 Subtitle size: <b id="edSub">${ss.subtitle_size??27}</b></label>
+      <input type="range" id="edSubSize" min="20" max="40" step="1" value="${ss.subtitle_size??27}">
+      <label>Subtitle position</label>
+      <select id="edSubPos"><option value="bottom" ${ss.subtitle_position!=="top"?"selected":""}>Neeche (bottom)</option>
+      <option value="top" ${ss.subtitle_position==="top"?"selected":""}>Upar (top)</option></select>
+      <button class="btn" id="edRegen">🔁 Naya version banao (preview)</button>
+      <p id="edMsg" class="muted"></p>
+      <label>🤖 Assistant ko bolo (Hindi/English)</label>
+      <input id="edCmd" placeholder="e.g. cinematic karo / voice badlo / music kam karo">
+      <button class="btn ghost" id="edCmdBtn">Command chalao</button>
+    </div>
+    <h2>🎞 Storyboard — ${esc(sb.topic||"")}</h2>
+    <div class="card" style="overflow:auto">${(sb.scenes||[]).length?
+      `<table style="width:100%;border-collapse:collapse;font-size:13.5px">
+       <tr><th align="left">#</th><th align="left">Narration</th><th align="left">Visual</th>
+       <th align="left">Camera</th><th align="left">SFX</th><th align="left">Time</th></tr>
+       ${sb.scenes.map(x=>`<tr style="border-top:1px solid var(--line)">
+         <td>${x.scene}</td><td>${esc(x.narration)}</td><td>${esc(x.visual)}</td>
+         <td>${esc(x.camera)}</td><td>${esc(x.sfx)}</td><td>${x.duration_sec}s</td></tr>`).join("")}
+       </table>`:`<p class="muted">${esc(sb.note||"Storyboard abhi nahi bana.")}</p>`}
+    </div>
+    <h2>🗂 Video Library / History</h2>
+    <div style="display:flex;flex-direction:column;gap:9px">${(doc.history||[]).map(h=>`
+      <div class="card" style="display:flex;gap:11px;align-items:center">
+        ${h.thumb?`<img src="${esc(h.thumb)}" style="width:52px;border-radius:9px">`:""}
+        <div><b>${esc(h.topic||"")}</b><p class="muted" style="margin:2px 0">
+        ${esc((h.at||"").slice(0,16).replace("T"," "))} · ${esc(h.mode||"")} · ${Math.round(h.duration_sec||0)}s
+        ${(h.published||[]).map(x=>x.url?`· <a href="${esc(x.url)}" target="_blank">link ↗</a>`:"").join("")}</p></div>
+      </div>`).join("")||`<div class="card">Abhi koi video nahi bani.</div>`}</div>`;
+    const bind=(id,out)=>{const el=$(id);if(el)el.oninput=e=>$(out).textContent=e.target.value};
+    bind("#edVolVoice","#edVv");bind("#edVolMusic","#edVm");bind("#edVolSfx","#edVs");bind("#edSubSize","#edSub");
+    const saveSettings=async()=>{
+      for(const [k,v] of [["vol_voice",$("#edVolVoice").value],["vol_music",$("#edVolMusic").value],
+        ["vol_sfx",$("#edVolSfx").value],["subtitle_size",$("#edSubSize").value],
+        ["subtitle_position",$("#edSubPos").value],["documentary_voice",$("#edVoice").value]])
+        await api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:String(v)})})};
+    $("#edRegen").onclick=async()=>{await saveSettings();
+      $("#edMsg").textContent="⏳ Naya version server par ban raha hai…";
+      const r=await api("/api/documentary/run",{method:"POST",body:JSON.stringify(
+        {mode:"test",topic:"__last__",voice:$("#edVoice").value,style:$("#edStyle").value,
+         hindi_subtitles:true,duration:"short"})}).catch(e=>({error:e.message}));
+      $("#edMsg").textContent=r.error?("⚠ "+r.error):"✅ Ban raha hai — kuch minute me yahi preview update hoga."};
+    $("#edCmdBtn").onclick=async()=>{
+      const cmd=$("#edCmd").value.toLowerCase();
+      if(cmd.includes("cinematic"))$("#edStyle").value="cinematic";
+      else if(cmd.includes("cartoon"))$("#edStyle").value="cartoon";
+      else if(cmd.includes("vox"))$("#edStyle").value="vox";
+      if(cmd.includes("music")&&(cmd.includes("kam")||cmd.includes("less"))){
+        $("#edVolMusic").value=0.25;$("#edVm").textContent="0.25"}
+      if(cmd.includes("voice")||cmd.includes("awaaz")){
+        $("#edMsg").textContent="🎙 Voice Studio me jaakar voice suno aur default chuno, phir yahan regenerate karo.";return}
+      $("#edRegen").click()};
+  }
   else if(current==="Thumbnail Studio"){
     const doc=await api("/api/documentary/status").catch(()=>({}));
     const th=doc.thumbnails||{};

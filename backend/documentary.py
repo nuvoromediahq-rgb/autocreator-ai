@@ -20,7 +20,39 @@ if not os.path.isabs(OUT):
 W, H, FPS = 720, 1280, 20
 VOICE = "en-US-AriaNeural"  # engaging female documentary voice
 VOICES = {"aria": "en-US-AriaNeural", "jenny": "en-US-JennyNeural",
-          "sonia": "en-GB-SoniaNeural", "andrew": "en-US-AndrewNeural"}
+          "sonia": "en-GB-SoniaNeural", "andrew": "en-US-AndrewNeural",
+          "christopher": "en-US-ChristopherNeural", "eric": "en-US-EricNeural",
+          "guy": "en-US-GuyNeural", "ryan": "en-GB-RyanNeural",
+          "neerja": "en-IN-NeerjaNeural", "prabhat": "en-IN-PrabhatNeural"}
+# Real edge-tts voices (Microsoft neural, free). Preview plays actual audio.
+VOICE_CATALOG = [
+ {"id":"aria","voice":"en-US-AriaNeural","name":"Aria","language":"English","accent":"American","gender":"Female","style":"Engaging documentary narrator"},
+ {"id":"jenny","voice":"en-US-JennyNeural","name":"Jenny","language":"English","accent":"American","gender":"Female","style":"Friendly conversational narrator"},
+ {"id":"sonia","voice":"en-GB-SoniaNeural","name":"Sonia","language":"English","accent":"British","gender":"Female","style":"Calm educational narrator"},
+ {"id":"neerja","voice":"en-IN-NeerjaNeural","name":"Neerja","language":"English","accent":"Indian","gender":"Female","style":"Clear news narrator"},
+ {"id":"christopher","voice":"en-US-ChristopherNeural","name":"Christopher","language":"English","accent":"American","gender":"Male","style":"Deep documentary narrator"},
+ {"id":"andrew","voice":"en-US-AndrewNeural","name":"Andrew","language":"English","accent":"American","gender":"Male","style":"Warm cinematic storyteller"},
+ {"id":"eric","voice":"en-US-EricNeural","name":"Eric","language":"English","accent":"American","gender":"Male","style":"Calm mystery narrator"},
+ {"id":"guy","voice":"en-US-GuyNeural","name":"Guy","language":"English","accent":"American","gender":"Male","style":"Energetic explainer"},
+ {"id":"ryan","voice":"en-GB-RyanNeural","name":"Ryan","language":"English","accent":"British","gender":"Male","style":"Professional news narrator"},
+ {"id":"prabhat","voice":"en-IN-PrabhatNeural","name":"Prabhat","language":"English","accent":"Indian","gender":"Male","style":"Conversational narrator"},
+]
+NARRATION_STYLES = {"deep":{"rate":-12,"pitch":-4},"news":{"rate":0,"pitch":0},
+ "calm":{"rate":-8,"pitch":0},"cinematic":{"rate":-10,"pitch":-2},
+ "mystery":{"rate":-14,"pitch":-3},"energetic":{"rate":8,"pitch":3},
+ "conversational":{"rate":-2,"pitch":1},"engaging":{"rate":-5,"pitch":2}}
+def _setting_f(key, default):
+    try: return float(db.get_setting(key, str(default)))
+    except Exception: return float(default)
+def studio_settings():
+    return {"voice_rate": _setting_f("voice_rate", -5), "voice_pitch": _setting_f("voice_pitch", 2),
+      "narration_style": db.get_setting("narration_style","engaging"),
+      "default_voice": db.get_setting("documentary_voice","aria"),
+      "vol_voice": _setting_f("vol_voice", 1.0), "vol_music": _setting_f("vol_music", 0.55),
+      "vol_sfx": _setting_f("vol_sfx", 0.35), "vol_ambient": _setting_f("vol_ambient", 0.15),
+      "subtitle_size": _setting_f("subtitle_size", 27),
+      "subtitle_position": db.get_setting("subtitle_position","bottom")}
+
 
 # Original scripts about true mystery/history topics (facts are public domain,
 # wording is ours). lines[0] is the hook.
@@ -262,11 +294,12 @@ def _font_dev(size):
 
 
 def _subtitle(draw, text, size=27):
+    size = int(_setting_f("subtitle_size", size))
     font = _font_dev(size+2) if _is_devanagari(text) else _font(size, bold=False)
     lines = _wrap(draw, text, font, W - 150)[:2]
     lh, pad = 36, 16
     bh = lh * len(lines) + pad * 2
-    y0 = H - 70 - bh
+    y0 = (120 if db.get_setting('subtitle_position','bottom')=='top' else H - 70 - bh)
     draw.rounded_rectangle([45, y0, W - 45, y0 + bh], 22, fill=(15, 23, 60))
     y = y0 + pad
     for ln in lines:
@@ -320,6 +353,91 @@ def _cartoon_character(img, t, accent):
         d.polygon([(cx+104,cy-66),(cx+128,cy-66),(cx+92,cy-34)],fill=(255,255,255,242))
         if bp>0.7: d.text((cx+112,cy-112),"WOW!",font=_font(34),fill=(190,24,60))
 
+KEYWORD_KINDS = [
+ (("map","route","island","ocean","sea","mountain","forest","city","village","place","land","journey","sailed","drifted","coast"), "map"),
+ (("year","century","decade","timeline","ago","later","then","history","ancient"), "timeline"),
+ (("number","percent","million","thousand","grew","rose","fell","data","record","feet","kilometre","degrees"), "chart"),
+ (("newspaper","headline","reported","news","letter","log","book","manuscript","written","document","file"), "news"),
+ (("why","mystery","unknown","nobody knows","silence","vanished","disappeared","strange"), "pulse"),
+ (("people","crew","hikers","children","man ","woman","family","witness"), "panels"),
+]
+def scene_kind(topic, i, style="vox"):
+    if i == 0: return "hook"
+    if i == len(topic["lines"]) - 1: return "ending"
+    line = topic["lines"][i].lower()
+    for words, kind in KEYWORD_KINDS:
+        if any(w in line for w in words): return kind
+    kinds = STYLES.get(style, STYLES["vox"])["kinds"]
+    return kinds[i % len(kinds)]
+SFX_FOR = {"hook":"impact","news":"paper","date":"camera","map":"whoosh",
+           "chart":"whoosh","timeline":"whoosh","pulse":"impact",
+           "infographic":"reveal","panels":"whoosh","ending":"reveal"}
+VISUAL_FOR = {"hook":"Stamp hook + kinetic title","date":"Date tiles + place label",
+ "map":"Animated map, route draws itself","chart":"Animated bar chart / numbers",
+ "timeline":"Timeline with year markers","news":"Newspaper card fly-in",
+ "infographic":"Big-number infographic","pulse":"Mystery pulse rings",
+ "panels":"Numbered story panels","ending":"Sunrise ending + channel name"}
+def storyboard(topic, durs=None, style="vox"):
+    out=[]
+    for i,line in enumerate(topic["lines"]):
+        kind=scene_kind(topic,i,style)
+        out.append({"scene":i+1,"narration":line,"visual":VISUAL_FOR.get(kind,kind),
+          "kind":kind,"animation":style,"camera":"slow zoom/pan",
+          "on_screen_text":(topic.get("stamp") if kind=="hook" else topic.get("place","")),
+          "sfx":SFX_FOR.get(kind,"whoosh"),"music":"soft documentary bed",
+          "duration_sec":round(durs[i],1) if durs and i<len(durs) else 5.0,
+          "transition":"whoosh cut"})
+    return {"topic":topic["title"],"style":style,"scenes":out}
+def _illustration(d, line, t, accent):
+    """Meaningful drawn element matching narration keywords (not random)."""
+    low=line.lower(); cx,cy=W//2,430; bob=math.sin(t*2.4)*10
+    if any(w in low for w in ("ship","sail","ocean","sea","boat","wreck")):
+        for k in range(3):
+            y=cy+150+k*34; off=int(math.sin(t*2+k)*22)
+            pts=[(x, y+int(math.sin((x+off)/46)*12)) for x in range(70,W-60,24)]
+            d.line(pts, fill=(125,211,252,220), width=8)
+        d.polygon([(cx-170,cy+120+bob),(cx+180,cy+120+bob),(cx+120,cy+185+bob),(cx-110,cy+185+bob)],fill=(120,53,15))
+        d.line([(cx,cy+120+bob),(cx,cy-190+bob)],fill=(255,255,255),width=10)
+        d.polygon([(cx+8,cy-185+bob),(cx+8,cy+60+bob),(cx+150,cy+60+bob)],fill=(255,251,235))
+        d.polygon([(cx-8,cy-150+bob),(cx-8,cy+60+bob),(cx-125,cy+60+bob)],fill=accent)
+    elif any(w in low for w in ("mountain","snow","tent","hiker","frozen","winter")):
+        d.polygon([(60,cy+210),(300,cy-160),(520,cy+210)],fill=(241,245,249))
+        d.polygon([(300,cy-160),(380,cy-10),(300,cy+40),(225,cy-5)],fill=(186,230,253))
+        d.polygon([(330,cy+210),(540,cy-60),(680,cy+210)],fill=(203,225,245))
+        d.polygon([(cx-90,cy+210),(cx,cy+70+bob*0.3),(cx+95,cy+210)],fill=(249,115,22))
+        d.polygon([(cx-32,cy+210),(cx,cy+125),(cx+34,cy+210)],fill=(120,53,15))
+    elif any(w in low for w in ("city","town","colony","village","house","building")):
+        rnd=random.Random(7); x=70
+        while x<W-90:
+            bw=rnd.randint(64,104); bh=rnd.randint(150,330)
+            d.rectangle([x,cy+215-bh,x+bw,cy+215],fill=rnd.choice([(124,58,237),(14,116,144),(190,24,60),(217,119,6)]))
+            for wy in range(cy+235-bh,cy+185,42):
+                d.rectangle([x+14,wy,x+32,wy+20],fill=(255,214,64))
+            x+=bw+14
+    elif any(w in low for w in ("book","manuscript","letter","written","read","page")):
+        d.rounded_rectangle([cx-190,cy-170+bob,cx+190,cy+190+bob],18,fill=(255,251,235),outline=(120,80,20),width=5)
+        d.line([(cx,cy-170+bob),(cx,cy+190+bob)],fill=(203,213,225),width=5)
+        for r in range(6):
+            y=cy-110+r*44+bob
+            d.line([(cx-155,y),(cx-30,y)],fill=(100,116,139),width=7)
+            d.line([(cx+30,y),(cx+155,y)],fill=(100,116,139),width=7)
+    elif any(w in low for w in ("plane","flight","jumped","parachute","sky")):
+        px=cx-220+int((t*70)%440)
+        d.ellipse([px-130,cy-40+bob,px+140,cy+45+bob],fill=(255,255,255))
+        d.polygon([(px-10,cy),(px+80,cy-105+bob),(px+125,cy)],fill=accent)
+        d.polygon([(px-125,cy-15+bob),(px-185,cy-95+bob),(px-90,cy+5+bob)],fill=(220,38,38))
+    elif any(w in low for w in ("clock","time","seconds","night","morning","signal","radio","space","star")):
+        d.ellipse([cx-155,cy-155+bob,cx+155,cy+155+bob],fill=(255,251,235),outline=accent,width=14)
+        for k in range(12):
+            a=k*math.pi/6
+            d.line([(cx+math.cos(a)*125,cy+bob+math.sin(a)*125),(cx+math.cos(a)*142,cy+bob+math.sin(a)*142)],fill=(30,27,75),width=7)
+        a1=-math.pi/2+t*0.9; a2=-math.pi/2+t*0.15
+        d.line([(cx,cy+bob),(cx+math.cos(a1)*105,cy+bob+math.sin(a1)*105)],fill=(220,38,38),width=10)
+        d.line([(cx,cy+bob),(cx+math.cos(a2)*72,cy+bob+math.sin(a2)*72)],fill=(30,27,75),width=13)
+    else:
+        return False
+    return True
+
 def _scene_frame(topic, i, t, dur, base, style="vox"):
     """t = seconds into scene. Returns PIL image."""
     from PIL import Image, ImageDraw
@@ -327,18 +445,17 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     d = ImageDraw.Draw(img, "RGBA")
     p = min(1.0, t / dur)
     top, bottom, accent, accent2 = PALETTES[i % len(PALETTES)]
-    kinds = STYLES.get(style, STYLES["vox"])["kinds"]
-    kind = "ending" if i == len(topic["lines"]) - 1 else kinds[i % len(kinds)]
+    kind = scene_kind(topic, i, style)
     line = topic["lines"][i]
     rnd = random.Random(hash(topic["id"]) + i)
     # parallax drifting circles + particles (always moving)
-    for k in range(7):
+    for k in range(3):
         cx = (rnd.randint(0, W) + t * (14 + k * 6)) % (W + 260) - 130
         cy = rnd.randint(40, H - 200) + math.sin(t * 1.3 + k) * 26
         r = 46 + k * 22
         d.ellipse([cx - r, cy - r, cx + r, cy + r],
-                  fill=accent + (34,) if k % 2 else (255, 255, 255, 26))
-    for k in range(26):
+                  fill=accent + (20,) if k % 2 else (255, 255, 255, 16))
+    for k in range(12):
         px = (rnd.randint(0, W) + t * (30 + k * 3)) % W
         py = (rnd.randint(0, H) - t * 22) % H
         d.ellipse([px, py, px + 5, py + 5], fill=(255, 255, 255, 130))
@@ -543,6 +660,8 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         d.text((W // 2, 1085), "THE BLUEPRINT FILES", font=_font(38), fill=(255, 255, 255), anchor="ma")
 
 
+    if kind in ("pulse",):
+        _illustration(d, line, t, accent)
     # ---- style overlays: VFX / character / environment / lower-third ----
     from PIL import ImageFilter
     if style in ("cinematic","vox"):
@@ -611,8 +730,10 @@ def _voice_line(text, path, voice=VOICE):
     """Expressive female voice per line. edge-tts Aria, slightly slower +
     brighter pitch for documentary feel; gTTS fallback; silence last resort."""
     try:
-        _run([sys.executable, "-m", "edge_tts", "--voice", voice, "--rate=-5%",
-              "--pitch=+2Hz", "--text", text, "--write-media", path], timeout=90)
+        st = studio_settings()
+        rate = int(max(-40, min(40, st["voice_rate"]))); pitch = int(max(-20, min(20, st["voice_pitch"])))
+        _run([sys.executable, "-m", "edge_tts", "--voice", voice, f"--rate={rate:+d}%",
+              f"--pitch={pitch:+d}Hz", "--text", text, "--write-media", path], timeout=90)
         if os.path.getsize(path) > 1000:
             return "edge-tts"
         raise RuntimeError("empty")
@@ -661,14 +782,26 @@ def render(topic, work, voice=VOICE, style="vox", landscape=False):
                   "+0.05*sin(2*PI*392*t)*(0.6+0.4*sin(2*PI*0.25*t))")
     sfx_inputs = ["-f", "lavfi", "-i", f"aevalsrc={music_expr}:s=44100:d={total:.2f}"]
     # inputs: 0=rawvideo, 1=voice wav, 2=music, 3+=sfx
-    sfx_filt = ["[2:a]lowpass=f=900,volume=0.55[music]"]
-    mix_labels = ["[1:a]", "[music]"]
+    ss = studio_settings()
+    sfx_filt = [f"[2:a]lowpass=f=900,volume={ss['vol_music']:.2f}[music]", f"[1:a]volume={ss['vol_voice']:.2f}[voicev]"]
+    mix_labels = ["[voicev]", "[music]"]
     n_in = 3
-    for s in starts[1:]:
-        sfx_inputs += ["-f", "lavfi", "-i", "anoisesrc=d=0.45:c=pink:r=44100"]
+    for si, s in enumerate(starts[1:], start=1):
+        kind = scene_kind(topic, si, style); sfx = SFX_FOR.get(kind, "whoosh")
+        if sfx == "paper":
+            sfx_inputs += ["-f", "lavfi", "-i", "anoisesrc=d=0.7:c=white:r=44100"]
+            filt_sfx = "highpass=f=2500,afade=t=in:d=0.08,afade=t=out:st=0.4:d=0.3"
+        elif sfx == "camera":
+            sfx_inputs += ["-f", "lavfi", "-i", "aevalsrc=0.8*sin(2*PI*2400*t)*exp(-60*t):s=44100:d=0.25"]
+            filt_sfx = "afade=t=out:st=0.12:d=0.12"
+        elif sfx in ("impact", "reveal"):
+            sfx_inputs += ["-f", "lavfi", "-i", "aevalsrc=0.75*sin(2*PI*72*t)*exp(-7*t):s=44100:d=0.7"]
+            filt_sfx = "afade=t=out:st=0.45:d=0.25"
+        else:
+            sfx_inputs += ["-f", "lavfi", "-i", "anoisesrc=d=0.45:c=pink:r=44100"]
+            filt_sfx = "bandpass=f=1200:w=900,afade=t=in:d=0.12,afade=t=out:st=0.25:d=0.2"
         ms = int(s * 1000)
-        sfx_filt.append(f"[{n_in}:a]bandpass=f=1200:w=900,afade=t=in:d=0.12,"
-                        f"afade=t=out:st=0.25:d=0.2,volume=0.35,adelay={ms}|{ms}[w{n_in}]")
+        sfx_filt.append(f"[{n_in}:a]{filt_sfx},volume={ss['vol_sfx']:.2f},adelay={ms}|{ms}[w{n_in}]")
         mix_labels.append(f"[w{n_in}]"); n_in += 1
     sfx_inputs += ["-f", "lavfi", "-i",
                    "aevalsrc=0.7*sin(2*PI*68*t)*exp(-9*t):s=44100:d=0.6"]
@@ -968,7 +1101,9 @@ def status():
             "preview": preview or None,
             "topics_total": len(TOPICS),
             "usage": _usage(), "history": _history(),
-            "voices": [{"id": k, "voice": v} for k, v in VOICES.items()],
+            "voices": VOICE_CATALOG, "studio_settings": studio_settings(),
+            "narration_styles": list(NARRATION_STYLES),
+            "storyboard": _kv_json("documentary_storyboard"),
             "gemini_configured": bool(os.environ.get("GEMINI_API_KEY")),
             "styles": [{"id":k,"label":v["label"]} for k,v in STYLES.items()],
             "durations": [{"id":k,"label":v["label"]} for k,v in DURATIONS.items()],
@@ -1015,7 +1150,13 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
     if mode=="publish" and db.get_setting("manual_approval","0")=="1":
         mode="test"; cap_note += " Manual approval ON: sirf preview bana, publish nahi hua."
     note = ""
-    if topic_text and topic_text.strip():
+    if topic_text == "__last__":
+        saved = _kv_json("documentary_last_topic")
+        if saved and saved.get("lines"):
+            topic = saved; note = "Editor regenerate: wahi script, nayi settings ke saath."
+        else:
+            topic = pick_topic(); note = "Pichli script nahi mili, naya topic liya."
+    elif topic_text and topic_text.strip():
         topic, note = await build_topic(topic_text.strip(), duration, hindi_subtitles)
     else:
         topic = pick_topic()
@@ -1049,6 +1190,8 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             note = "English subtitles"
     note = (note or "") + cap_note
     _set_status(note=note)
+    db.kv_set("documentary_last_topic", json.dumps(topic))
+    db.kv_set("documentary_storyboard", json.dumps(storyboard(topic, style=style)))
     _set_status(state="rendering", topic=topic["title"], mode=mode, last_error=None)
     db.log("info", "documentary", f"Rendering '{topic['title']}' mode={mode}")
     try:
@@ -1065,6 +1208,7 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
         db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,"
                    "duration_sec=?,updated_at=? WHERE id=?",
                    (final, thumb, res["duration"], db.now(), vid))
+        db.kv_set("documentary_storyboard", json.dumps(storyboard(topic, res.get("scene_durs"), style)))
         preview = {"url": f"/output/video{vid}.mp4", "thumb": f"/output/thumb{vid}.jpg",
                    "topic": topic["title"], "at": db.now(),
                    "duration_sec": round(res["duration"], 1),
@@ -1172,4 +1316,4 @@ async def maybe_run_slot():
             done.append(key)
     db.kv_set("documentary_done_slots", json.dumps(done[-40:]))
     db.log("info", "documentary", f"Slot {due[-1]} IST due - generating")
-    return await generate_and_publish("publish")
+    return await generate_and_publish("publish", voice=db.get_setting("documentary_voice","aria"))

@@ -73,10 +73,11 @@ def make_srt(scenes, path):
         t += dur
     open(path, "w", encoding="utf-8").write("\n".join(lines)); return path
 
-def make_voice_named(text, voice, path):
+def make_voice_named(text, voice, path, rate=-5, pitch=2):
     try:
         run([sys.executable, "-m", "edge_tts", "--voice", voice,
-             "--rate=+8%", "--text", text, "--write-media", path])
+             f"--rate={int(rate):+d}%", f"--pitch={int(pitch):+d}Hz",
+             "--text", text, "--write-media", path])
         return os.path.getsize(path) > 1000
     except Exception as e:
         db.log("warn", "voice", f"preview {voice} failed: {str(e)[-150:]}")

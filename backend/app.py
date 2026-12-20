@@ -25,7 +25,7 @@ async def startup():
 class IdeaIn(BaseModel): title: str; platform: str = "youtube"; category: str = "education"; summary: str = ""
 class ScriptIn(BaseModel): title: str; language: str = "hi"; format: str = "short"; summary: str = ""
 class VideoIn(BaseModel): script_id: int = 0; title: str = ""; language: str = "hi"; format: str = "short"; burn_subtitles: bool = True
-class VoiceIn(BaseModel): text: str; language: str = "hi"
+class VoiceIn(BaseModel): text: str = ""; language: str = "hi"; rate: float = -5; pitch: float = 2
 class ThumbIn(BaseModel): title: str; format: str = "short"
 class ScheduleIn(BaseModel): video_id: int; platform: str; title: str; description: str = ""; scheduled_at: str; tags: str = ""
 class SettingIn(BaseModel): key: str; value: str
@@ -100,7 +100,7 @@ async def voice_preview(v: VoiceIn):
     path = os.path.join(video_mod.OUT, name)
     text = v.text or ("This door looks useless. But behind it, "
                       "something impossible is happening.")
-    ok = await asyncio.to_thread(video_mod.make_voice_named, text, v.language, path)
+    ok = await asyncio.to_thread(video_mod.make_voice_named, text, v.language, path, v.rate, v.pitch)
     return {"file": "/output/" + name, "voice": v.language, "ok": ok}
 
 @app.post("/api/voice/generate")
@@ -336,6 +336,34 @@ class DocumentaryIn(BaseModel):
 
 @app.get("/api/documentary/status")
 def documentary_status(): return documentary.status()
+
+@app.get("/api/voice/catalog")
+def voice_catalog():
+    return {"voices": documentary.VOICE_CATALOG,
+            "settings": documentary.studio_settings(),
+            "narration_styles": documentary.NARRATION_STYLES,
+            "provider": "edge-tts (Microsoft neural voices, free)",
+            "limits": "Free neural TTS hai - studio voice actor jaisi emotion nahi, "
+                      "lekin rate/pitch/style se kaafi natural ho jati hai."}
+
+@app.get("/api/documentary/storyboard")
+def documentary_storyboard():
+    return documentary._kv_json("documentary_storyboard") or {"scenes": [],
+        "note": "Abhi storyboard nahi bana - pehle documentary banao"}
+
+@app.get("/api/documentary/dashboard")
+def documentary_dashboard():
+    db.init(); doc = documentary.status()
+    q = db.rows("SELECT status,COUNT(*) c FROM scheduled_posts GROUP BY status")
+    qs = {r["status"]: r["c"] for r in q}
+    return {"generated_total": doc["usage"]["total"], "generated_today": doc["usage"]["today"],
+      "processing": 1 if doc["running"] else 0, "state": doc["state"],
+      "ready_preview": bool(doc.get("preview")),
+      "scheduled": qs.get("queued", 0), "failed": qs.get("failed", 0) + qs.get("error", 0),
+      "published": db.one("SELECT COUNT(*) c FROM published")["c"],
+      "automation_on": doc["enabled"], "slots_ist": doc["slots_ist"],
+      "accounts": oauth.accounts_status(), "usage": doc["usage"],
+      "history": doc["history"][:6], "topic": doc.get("topic")}
 
 @app.post("/api/documentary/run")
 async def documentary_run(d: DocumentaryIn = DocumentaryIn()):

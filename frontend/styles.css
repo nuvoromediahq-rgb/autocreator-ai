@@ -108,3 +108,12 @@ main{padding-bottom:110px}
 .glow{animation:glowDrift 11s ease-in-out infinite alternate}
 @keyframes glowDrift{from{transform:translate(0,0) scale(1)}to{transform:translate(-36px,28px) scale(1.12)}}
 @media(prefers-reduced-motion:reduce){.hero,.card,.glow,.pulse-dot.on{animation:none}}
+
+/* Premium studio polish v6 */
+[data-theme=dark]{--bg:#080d1a;--card:rgba(255,255,255,.045);--card-solid:#10182c;--line:rgba(255,255,255,.09)}
+body{letter-spacing:.1px} .card.stat{text-align:left;padding:16px}
+input[type=range]{padding:0;accent-color:#a855f7}
+table th,table td{padding:8px 6px;vertical-align:top}
+audio{accent-color:#a855f7}
+#sidebar{width:264px} #nav button{font-size:14px;padding:10px 12px}
+.hero{border-radius:26px}

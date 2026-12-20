@@ -3,7 +3,7 @@ Rule-based (free, no API token needed) - understands Hindi/Hinglish/English
 commands like "video banao", "research karo", "status batao".
 Honest scope: this is the app's built-in assistant, not an external LLM."""
 import asyncio, re
-from . import db, research, script_gen, seo, autopilot, drive
+from . import db, research, script_gen, seo, autopilot, drive, documentary, studio
 from . import video as video_mod
 from .oauth import _account
 from .publish import schedule, run_queue
@@ -90,6 +90,27 @@ async def chat(message):
                     f"{style['cuts']} cuts, har scene ~{style['avg_shot_sec']}s, "
                     f"colors {', '.join(style['colors'][:3])}. Usi style me bana raha hoon...\n")
             return {"reply": head + await _make_video(topic, style=style)}
+        if "documentary" in low and any(w in low for w in ["banao","bana","create","make"]):
+            topic = ""
+            mm = re.search(r"(?:documentary)\s*(?:banao|bana|create|make)?\s*[:\-]?\s*(.+)", m, re.I)
+            if mm and len(mm.group(1).strip()) > 3: topic = mm.group(1).strip()
+            if documentary.status()["running"]:
+                return {"reply": "Documentary already ban rahi hai partner, thoda wait karo."}
+            asyncio.create_task(documentary.generate_and_publish(
+                "test", topic_text=topic[:200],
+                voice=db.get_setting("documentary_voice","aria")))
+            return {"reply": "🎬 Documentary server par ban rahi hai" +
+                    (f" topic: {topic}" if topic else " (auto mystery topic)") +
+                    ". Testing Video / Video Library me preview dikhega."}
+        if "voice" in low and any(w in low for w in ["preview","sunao","sunna","test"]):
+            cat = ", ".join(v["name"] for v in documentary.VOICE_CATALOG)
+            return {"reply": f"🎙 Voice Studio me har voice ka PLAY button hai, wahi asal awaaz sun sakte ho. Voices: {cat}"}
+        if "thumbnail" in low:
+            seo_pack = documentary._kv_json("documentary_seo") or {}
+            title = seo_pack.get("topic") or "The Untold Mystery"
+            thumbs = await asyncio.to_thread(studio.make_thumbnails, title[:90], "")
+            db.kv_set("documentary_thumbs", __import__("json").dumps(thumbs))
+            return {"reply": f"🖼 3 thumbnail variations ban gaye: {title}. Thumbnail Studio me dekho aur chuno."}
         if any(w in low for w in ["video banao", "video bana", "make video",
                                   "create video", "upload karo", "publish karo"]):
             topic = None
