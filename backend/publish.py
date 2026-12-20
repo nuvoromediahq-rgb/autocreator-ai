@@ -86,7 +86,7 @@ async def run_queue():
             db.execute("INSERT INTO published(scheduled_id,platform,external_id,url,published_at) VALUES(?,?,?,?,?)",
                        (post["id"], post["platform"], ext_id, url, db.now()))
             db.log("info", "publish", f"Post #{post['id']} published to {post['platform']}: {url}")
-            results.append({"id": post["id"], "result": "published", "url": url})
+            results.append({"id": post["id"], "result": "published", "url": url, "external_id": ext_id, "platform": post["platform"]})
         except Exception as e:
             db.execute("UPDATE scheduled_posts SET status='failed',last_error=? WHERE id=?", (str(e)[:500], post["id"]))
             db.log("error", "publish", f"Post #{post['id']} failed: {e}")
@@ -95,3 +95,26 @@ async def run_queue():
 
 if __name__ == "__main__":
     print(asyncio.run(run_queue()))
+
+
+async def set_youtube_thumbnail(video_id, thumb_path):
+    """Official thumbnails.set. Needs verified app / channel permission;
+    failure is reported honestly, never faked."""
+    token = await fresh_token("youtube")
+    if not token:
+        return {"ok": False, "error": "YouTube not connected"}
+    if not os.path.exists(thumb_path):
+        return {"ok": False, "error": "Thumbnail file nahi mili (redeploy wipe?)"}
+    try:
+        async with httpx.AsyncClient(timeout=120) as c:
+            with open(thumb_path, "rb") as f:
+                r = await c.post(
+                    "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+                    params={"videoId": video_id, "uploadType": "media"},
+                    headers={"Authorization": f"Bearer {token}",
+                             "Content-Type": "image/jpeg"}, content=f.read())
+            if r.status_code == 200:
+                return {"ok": True, "video_id": video_id}
+            return {"ok": False, "error": f"YouTube thumbnail {r.status_code}: {r.text[:220]}"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300]}

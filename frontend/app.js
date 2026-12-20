@@ -2,9 +2,11 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const SECTIONS=["Overview","Documentary Studio","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
 const NAV_LABELS={"Overview":"🏠 Home","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
-"Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts"};
+"Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts",
+"Documentary Studio":"🎬 Documentary Studio","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
+"Viral Analysis":"📉 Viral Analysis","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -95,17 +97,32 @@ async function render(prefill=""){
       <input id="studioTopic" placeholder="e.g. How the Panama Canal was built">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div><label>⏱ Duration</label>
-          <select id="studioDur"><option value="short">Short ~40s</option>
-          <option value="long">Long ~3 min</option></select></div>
+          <select id="studioDur"><option value="short">Short ~40s (9:16)</option>
+          <option value="long">Long ~3 min (9:16)</option>
+          <option value="doc5">Documentary ~5 min (16:9 1080p)</option>
+          <option value="doc10">10 min (server cap ~8 min)</option>
+          <option value="doc15">15 min (server cap ~8 min)</option>
+          <option value="doc20">20 min (server cap ~8 min)</option>
+          <option value="doc30">30 min (server cap ~8 min)</option></select></div>
         <div><label>🎙 Voice</label>
           <select id="studioVoice"><option value="aria">Aria (female)</option>
           <option value="jenny">Jenny (female)</option>
           <option value="sonia">Sonia (female, UK)</option>
           <option value="andrew">Andrew (male)</option></select></div>
       </div>
+      <label>🎨 Animation Style</label>
+      <select id="studioStyle"><option value="vox">VOX Explainer (map/chart/timeline)</option>
+      <option value="cartoon">Cartoon Documentary (character + bade captions)</option>
+      <option value="cinematic">Cinematic (light rays, glow, environment)</option>
+      <option value="educational">Educational (diagram/graph)</option></select>
       <label style="display:flex;gap:8px;align-items:center">
         <input type="checkbox" id="studioHindi" checked style="width:auto;margin:0">
         🇮🇳 Hindi subtitles (English voice-over ke saath)</label>
+      <label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" id="studioZero" ${doc.zero_token_mode?"checked":""} style="width:auto;margin:0">
+        💸 ZERO WEBSITE TOKEN MODE (Gemini band, template+Wikipedia, sab free)</label>
+      <p class="muted">⏱ Render time estimate: Short ~2-4 min · Long ~8-12 min · 5-8min documentary ~15-25 min (free server).
+      <a href="/api/documentary/srt">⬇ Latest SRT subtitles download</a></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button class="btn" id="studioGen">🎬 Generate Documentary (preview)</button>
         <button class="btn" id="studioPub">🚀 Generate + Publish</button>
@@ -184,7 +201,11 @@ async function render(prefill=""){
         topic:($("#studioTopic")||{}).value||"",
         duration:($("#studioDur")||{}).value||"short",
         voice:($("#studioVoice")||{}).value||"aria",
-        hindi_subtitles:($("#studioHindi")||{}).checked!==false};
+        hindi_subtitles:($("#studioHindi")||{}).checked!==false,
+        style:($("#studioStyle")||{}).value||"vox"};
+      const zeroEl=$("#studioZero");
+      if(zeroEl)await api("/api/settings",{method:"POST",body:JSON.stringify(
+        {key:"zero_token_mode",value:zeroEl.checked?"1":"0"})}).catch(()=>{});
       const sm=$("#studioMsg"); if(sm)sm.textContent="⏳ Server par ban rahi hai…";
       try{const r=await api("/api/documentary/run",{method:"POST",
         body:JSON.stringify(payload)});
@@ -206,6 +227,148 @@ async function render(prefill=""){
       if(s&&!s.running){clearInterval(poll);if(current==="Overview")render()}},8000)}
     api("/api/analytics/youtube").then(y=>{const el=$("#ytPerf");if(el)el.innerHTML=ytPanel(y)})
       .catch(e=>{const el=$("#ytPerf");if(el)el.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`})}
+
+  else if(current==="Documentary Studio"){current="Overview";render()}
+  else if(current==="Thumbnail Studio"){
+    const doc=await api("/api/documentary/status").catch(()=>({}));
+    const th=doc.thumbnails||{};
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">🖼 Thumbnail Studio</h2>
+    <p class="muted">1280×720, 3 variations. Ek select karo — agli YouTube upload par wahi
+    thumbnail official API se lagega (unverified app par YouTube mana kar sakta hai, status sach dikhega).</p></div>
+    <div class="card"><label>Thumbnail title</label>
+    <input id="thTitle" value="${esc(th.title||"")}" placeholder="e.g. The Ship With Nobody On Board">
+    <button class="btn" id="thGen">🖼 3 variations banao / regenerate</button>
+    <p id="thMsg" class="muted"></p></div>
+    ${(th.files||[]).length?`<div class="grid">${th.files.map((f,i)=>`<div class="card">
+      <img src="${esc(f)}?t=${Date.now()}" style="width:100%;border-radius:12px">
+      <p><b>Variation ${i+1}</b> ${th.selected===i?"✅ selected":""}</p>
+      <button class="btn" data-sel="${i}">Select karo</button>
+      <a class="btn ghost" href="${esc(f)}" download>Download</a></div>`).join("")}</div>`
+      :`<div class="card">Abhi thumbnail nahi bana. Upar title likh kar banao, ya documentary generate karo — thumbnail khud ban jayega.</div>`}`;
+    $("#thGen").onclick=async()=>{$("#thMsg").textContent="⏳ Bana raha hoon…";
+      await api("/api/documentary/thumbnails",{method:"POST",body:JSON.stringify({title:$("#thTitle").value})});
+      render()};
+    c.querySelectorAll("[data-sel]").forEach(b=>b.onclick=async()=>{
+      await api("/api/documentary/thumbnails",{method:"POST",body:JSON.stringify({selected:+b.dataset.sel})});
+      render()});
+  }
+  else if(current==="SEO Studio"){
+    const pack=await api("/api/documentary/seo").catch(()=>({empty:true}));
+    const field=(label,id,val)=>`<label>${label}</label>
+      <textarea id="${id}" rows="${String(val||"").length>180?6:2}">${esc(val||"")}</textarea>
+      <button class="btn ghost" data-copy="${id}">📋 Copy</button>`;
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">🏷 YouTube SEO Studio</h2>
+    <p class="muted">Latest documentary ka SEO pack — publish me yahi use hota hai.</p></div>
+    <div class="card"><label>Topic se naya SEO pack banao</label>
+    <input id="seoTopic" placeholder="e.g. Dyatlov Pass mystery">
+    <button class="btn" id="seoGen">🏷 SEO banao</button><p id="seoMsg" class="muted"></p></div>
+    ${pack.empty?`<div class="card">${esc(pack.note||"")}</div>`
+      :`<div class="card">${field("Title","seoTitle",pack.title)}
+        ${field("Description (chapters + sources ke saath)","seoDesc",pack.description)}
+        ${field("Hashtags","seoHash",pack.hashtags)}
+        ${field("Tags","seoTags",pack.tags)}
+        ${field("Pinned comment suggestion","seoPin",pack.pinned_comment)}
+        <p class="muted">⏱ Chapters: ${(pack.chapters||[]).map(esc).join(" · ")}<br>
+        📚 Sources: ${(pack.sources||[]).map(esc).join("; ")}${pack.note?`<br>${esc(pack.note)}`:""}</p>
+        <a class="btn" href="/api/documentary/srt">⬇ SRT subtitles download</a></div>`}`;
+    c.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>{
+      navigator.clipboard&&navigator.clipboard.writeText($("#"+b.dataset.copy).value);
+      b.textContent="✅ Copied"});
+    $("#seoGen").onclick=async()=>{$("#seoMsg").textContent="⏳ Bana raha hoon…";
+      await api("/api/documentary/seo",{method:"POST",body:JSON.stringify({title:$("#seoTopic").value})});
+      render()};
+  }
+  else if(current==="Viral Analysis"){
+    c.innerHTML=`<div class="card">⏳ Asli analytics se analysis ho raha hai…</div>`;
+    const v=await api("/api/documentary/viral-analysis").catch(e=>({error:String(e)}));
+    if(v.error){c.innerHTML=`<div class="card">⚠ ${esc(v.error)}</div>`}
+    else c.innerHTML=`<div class="hero"><h2 class="hero-title">📉 WHY IS MY VIDEO NOT GOING VIRAL?</h2>
+    <p class="muted">Asli YouTube/Instagram data par diagnosis. Viral hone ki guarantee koi nahi de sakta.</p></div>
+    <div class="card"><p class="muted">⚠ ${esc(v.unavailable||"")}</p>
+    <p>▶️ YouTube ${v.youtube_connected?"connected":"not connected"} · 📸 Instagram ${v.instagram_connected?"connected":"not connected"}
+    ${v.summary?`· 👁 total ${fmtN(v.summary.total_views)} views · avg ${fmtN(v.summary.avg_views)}/video · 👥 ${fmtN(v.summary.subscribers)} subs`:""}</p></div>
+    <h2>🔍 Problems mili</h2>
+    ${(v.issues||[]).length?v.issues.map(x=>`<div class="card"><b>${esc(x.issue)}</b>
+      <p class="muted">Saboot: ${esc(x.evidence)}<br>Hal: ${esc(x.solution)}</p></div>`).join("")
+      :`<div class="card">Koi badi problem nahi mili data me.</div>`}
+    <h2>🎬 Video-by-video diagnosis</h2>
+    ${(v.videos||[]).length?`<div style="display:flex;flex-direction:column;gap:11px">${v.videos.map(x=>
+      `<div class="card"><b>${esc(x.title||"")}</b>
+       <p class="muted">👁 ${fmtN(x.views)} · 👍 ${fmtN(x.likes)} · 💬 ${fmtN(x.comments)} · ${esc(x.privacy||"")}
+       ${x.url?`· <a href="${esc(x.url)}" target="_blank">kholo ↗</a>`:""}</p>
+       ${(x.problems||[]).map(p=>`<p style="margin:3px 0">• ${esc(p)}</p>`).join("")}</div>`).join("")}</div>`
+      :`<div class="card">Abhi video data nahi hai.</div>`}
+    <h2>🚀 Viral Improvement Suggestions</h2>
+    <div class="card"><p><b>Better title (${esc((v.alt||{}).source||"")}):</b> ${esc((v.alt||{}).title||"")}<br>
+    <b>Better hook:</b> ${esc((v.alt||{}).hook||"")}</p>
+    ${(v.suggestions||[]).map(x=>`<p style="margin:4px 0">• ${esc(x)}</p>`).join("")}</div>`;
+  }
+  else if(current==="Automation Agent"){
+    const a=await api("/api/documentary/agent").catch(e=>({error:String(e)}));
+    if(a.error){c.innerHTML=`<div class="card">⚠ ${esc(a.error)}</div>`}
+    else{const d=a.documentary||{}, st=a.settings||{};
+    const chk=(id,label,on)=>`<label style="display:flex;gap:8px;align-items:center">
+      <input type="checkbox" id="${id}" ${on?"checked":""} style="width:auto;margin:0"> ${label}</label>`;
+    c.innerHTML=`<div class="hero"><div class="hero-badge"><span class="pulse-dot ${d.enabled?"on":"off"}"></span>
+      Automation Agent ${d.enabled?"ON":"OFF"}</div>
+      <h2 class="hero-title">🤖 Automation Agent</h2>
+      <p class="muted">${esc(d.hosting_note||"")} Slots IST: ${(d.slots_ist||[]).map(esc).join(" · ")}</p></div>
+    <div class="card"><h3>🎛️ Controls</h3>
+      ${chk("agOn","Automation ON (pause karne ke liye OFF karo)",d.enabled)}
+      ${chk("agManual","Manual approval mode (preview bane, publish tumhare haath)",st.manual_approval==="1")}
+      ${chk("agZero","ZERO WEBSITE TOKEN MODE (Gemini band, sab free)",st.zero_token_mode==="1")}
+      <label>Daily production limit (videos/din)</label>
+      <input id="agLimit" type="number" min="1" max="12" value="${esc(st.documentary_daily_limit||"4")}">
+      <label>YouTube privacy</label>
+      <select id="agPriv">${["public","unlisted","private"].map(x=>
+        `<option ${st.youtube_privacy===x?"selected":""}>${x}</option>`).join("")}</select>
+      <button class="btn" id="agSave">💾 Save karo</button><p id="agMsg" class="muted"></p>
+      <p class="muted">📊 Aaj bani: ${(d.usage||{}).today||0} · total ${(d.usage||{}).total||0} ·
+      State: ${esc(d.state||"idle")} ${d.topic?"· "+esc(d.topic):""}</p></div>
+    <div class="card"><h3>🧩 Sections grouping</h3><p class="muted">${esc(a.grouping_note||"")}</p></div>
+    <h2>📋 Task history</h2>
+    ${(a.task_history||[]).length?`<div class="card">${a.task_history.map(l=>
+      `<p class="muted">[${esc((l.created_at||"").slice(0,16).replace("T"," "))}] <b>${esc(l.task)}</b> (${esc(l.level)}): ${esc(l.message)}</p>`).join("")}</div>`
+      :`<div class="card">Abhi koi task history nahi.</div>`}
+    <h2>📤 Publishing queue / retry</h2>
+    ${(a.queue||[]).length?`<div style="display:flex;flex-direction:column;gap:9px">${a.queue.map(q=>
+      `<div class="card"><span class="badge">${esc(q.platform)}</span> <span class="badge">${esc(q.status)}</span>
+       <b>${esc(q.title||"")}</b><p class="muted">attempts ${fmtN(q.attempts)}${q.last_error?" · ⚠ "+esc(q.last_error):""}</p></div>`).join("")}</div>`
+      :`<div class="card">Queue khaali hai.</div>`}
+    <button class="btn" id="agRetry">🔁 Failed uploads retry karo</button><p id="agRetryMsg" class="muted"></p>`;
+    $("#agSave").onclick=async()=>{
+      const set=(k,v)=>api("/api/settings",{method:"POST",body:JSON.stringify({key:k,value:v})});
+      await set("documentary_automation",$("#agOn").checked?"1":"0");
+      await set("manual_approval",$("#agManual").checked?"1":"0");
+      await set("zero_token_mode",$("#agZero").checked?"1":"0");
+      await set("documentary_daily_limit",String(Math.max(1,+$("#agLimit").value||4)));
+      await set("youtube_privacy",$("#agPriv").value);
+      $("#agMsg").textContent="✅ Save ho gaya.";setTimeout(render,700)};
+    $("#agRetry").onclick=async()=>{$("#agRetryMsg").textContent="⏳ Retry ho raha hai…";
+      const r=await api("/api/publish/run-queue",{method:"POST"});
+      $("#agRetryMsg").textContent="Result: "+JSON.stringify(r).slice(0,300)};
+    }
+  }
+  else if(current==="Usage Monitor"){
+    const doc=await api("/api/documentary/status").catch(()=>({}));
+    const u=doc.usage||{};
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">💸 Usage & Cost Monitor</h2>
+    <p class="muted">ZERO WEBSITE TOKEN MODE: ${doc.zero_token_mode?"<b>ON</b> — Gemini band, sab free":"OFF — script/Hindi ke liye Gemini free-tier key"}</p></div>
+    <div class="grid">
+      <div class="card"><div class="big">${fmtN(u.today)}</div><div class="muted">🎬 Aaj documentary bani</div></div>
+      <div class="card"><div class="big">${fmtN(u.total)}</div><div class="muted">🗂 Total documentary</div></div>
+      <div class="card"><div class="big">₹0</div><div class="muted">💸 Estimated cost</div></div>
+      <div class="card"><div class="big">${fmtN(doc.daily_limit||4)}</div><div class="muted">📅 Daily limit</div></div>
+    </div>
+    <h2>🧾 Kaunsa kaam kaun karta hai</h2>
+    <div class="card">${(doc.service_table||[]).map(x=>
+      `<p style="margin:6px 0"><b>${esc(x.task)}</b> — ${esc(x.service)} · <b>${esc(x.cost)}</b></p>`).join("")}
+    <p class="muted">${esc(u.cost_note||"")}<br>${esc(doc.claude_note||"")}</p>
+    <button class="btn" id="zeroToggle">${doc.zero_token_mode?"ZERO TOKEN MODE band karo":"💸 ZERO TOKEN MODE chalu karo"}</button></div>`;
+    $("#zeroToggle").onclick=async()=>{
+      await api("/api/settings",{method:"POST",body:JSON.stringify(
+        {key:"zero_token_mode",value:doc.zero_token_mode?"0":"1"})});render()};
+  }
   else if(current==="Overall Report"){
     c.innerHTML=`<div class="card">⏳ Overall report bana raha hoon…</div>`;
     const r=await api("/api/report/overall").catch(e=>({error:String(e)}));
@@ -727,7 +890,7 @@ render();
 
 // PWA: installable app + offline shell
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js?v=3",{updateViaCache:"none"}).then(r=>r.update()).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js?v=5",{updateViaCache:"none"}).then(r=>r.update()).catch(() => {}));
 }
 let deferredInstall = null;
 window.addEventListener("beforeinstallprompt", e => {

@@ -159,6 +159,21 @@ PALETTES = [
     ((13, 148, 136), (249, 115, 22), (255, 255, 255), (255, 214, 64)),   # teal->orange sunrise
 ]
 KINDS = ["hook", "date", "map", "chart", "timeline", "news", "infographic", "pulse", "panels", "news"]
+STYLES = {
+ "vox": {"label":"VOX Explainer","kinds":KINDS,"caption":27},
+ "cartoon": {"label":"Cartoon Documentary","kinds":["hook","date","map","panels","news","pulse","timeline","panels"],"caption":34},
+ "cinematic": {"label":"Cinematic Documentary","kinds":["hook","map","date","news","pulse","timeline","infographic","panels"],"caption":27},
+ "educational": {"label":"Educational Documentary","kinds":["hook","chart","timeline","infographic","map","chart","timeline","infographic"],"caption":29},
+}
+DURATIONS = {"short":{"lines":7,"label":"Short ~40s vertical","landscape":False},
+ "long":{"lines":26,"label":"Long ~3min vertical","landscape":False},
+ "doc5":{"lines":40,"label":"Documentary ~5min 16:9","landscape":True},
+ "doc10":{"lines":64,"label":"Documentary ~8min cap (10min manga)","landscape":True},
+ "doc15":{"lines":64,"label":"Documentary ~8min cap (15min manga)","landscape":True},
+ "doc20":{"lines":64,"label":"Documentary ~8min cap (20min manga)","landscape":True},
+ "doc30":{"lines":64,"label":"Documentary ~8min cap (30min manga)","landscape":True}}
+def zero_token(): return db.get_setting("zero_token_mode","0")=="1"
+
 
 _running = False
 
@@ -246,8 +261,8 @@ def _font_dev(size):
     return _font(size)
 
 
-def _subtitle(draw, text):
-    font = _font_dev(29) if _is_devanagari(text) else _font(27, bold=False)
+def _subtitle(draw, text, size=27):
+    font = _font_dev(size+2) if _is_devanagari(text) else _font(size, bold=False)
     lines = _wrap(draw, text, font, W - 150)[:2]
     lh, pad = 36, 16
     bh = lh * len(lines) + pad * 2
@@ -259,14 +274,61 @@ def _subtitle(draw, text):
         y += lh
 
 
-def _scene_frame(topic, i, t, dur, base):
+
+def _cartoon_character(img, t, accent):
+    """Simple original 2D cartoon presenter: walking bob, waving arm, blink,
+    talking mouth, speech bubble. Drawn bottom-left, consistent outfit."""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img, "RGBA")
+    bob = abs(math.sin(t*5.2))*16
+    cx, cy = 128, int(H-300-bob)
+    # legs walking
+    sw = math.sin(t*5.2)*30
+    d.line([(cx-8,cy+118),(cx-8+sw,cy+188)], fill=(30,27,75), width=17)
+    d.line([(cx+16,cy+118),(cx+16-sw,cy+188)], fill=(30,27,75), width=17)
+    d.ellipse([cx-30+sw,cy+180,cx+6+sw,cy+200], fill=(220,38,38))
+    d.ellipse([cx-2-sw,cy+180,cx+34-sw,cy+200], fill=(220,38,38))
+    # body jacket
+    d.rounded_rectangle([cx-46,cy+18,cx+54,cy+132],26,fill=(249,115,22))
+    d.polygon([(cx-6,cy+24),(cx+22,cy+24),(cx+8,cy+86)],fill=(255,255,255))
+    # waving arm
+    wave = math.sin(t*7.0)*26
+    d.line([(cx+46,cy+42),(cx+104,cy-28+wave)], fill=(249,115,22), width=19)
+    d.ellipse([cx+88,cy-48+wave,cx+122,cy-14+wave], fill=(255,205,160))
+    d.line([(cx-42,cy+42),(cx-84,cy+104)], fill=(249,115,22), width=19)
+    d.ellipse([cx-100,cy+92,cx-68,cy+124], fill=(255,205,160))
+    # head, hair, face
+    d.ellipse([cx-52,cy-92,cx+58,cy+24], fill=(255,205,160))
+    d.pieslice([cx-56,cy-100,cx+62,cy+8],180,360,fill=(76,29,149))
+    blink = (t % 2.7) > 2.52
+    for ex in (cx-24,cx+24):
+        if blink: d.line([(ex-11,cy-34),(ex+11,cy-34)],fill=(30,27,75),width=5)
+        else:
+            d.ellipse([ex-11,cy-46,ex+11,cy-22],fill=(255,255,255))
+            d.ellipse([ex-5,cy-40,ex+5,cy-28],fill=(30,27,75))
+    d.arc([cx-26,cy-52,cx-2,cy-30],200,340,fill=(30,27,75),width=4)
+    d.arc([cx+12,cy-52,cx+36,cy-30],200,340,fill=(30,27,75),width=4)
+    mh = 8+int(abs(math.sin(t*9.0))*13)  # talking
+    d.ellipse([cx-13,cy-8,cx+15,cy-8+mh],fill=(153,27,27))
+    d.ellipse([cx-44,cy-16,cx-22,cy+2],fill=(251,146,60,150))
+    d.ellipse([cx+30,cy-16,cx+52,cy+2],fill=(251,146,60,150))
+    # speech bubble
+    bp = min(1.0,t/0.45)
+    if bp>0:
+        bw=int(190*bp)
+        d.rounded_rectangle([cx+92,cy-128,cx+92+bw,cy-66],20,fill=(255,255,255,242))
+        d.polygon([(cx+104,cy-66),(cx+128,cy-66),(cx+92,cy-34)],fill=(255,255,255,242))
+        if bp>0.7: d.text((cx+112,cy-112),"WOW!",font=_font(34),fill=(190,24,60))
+
+def _scene_frame(topic, i, t, dur, base, style="vox"):
     """t = seconds into scene. Returns PIL image."""
     from PIL import Image, ImageDraw
     img = base.copy()
     d = ImageDraw.Draw(img, "RGBA")
     p = min(1.0, t / dur)
     top, bottom, accent, accent2 = PALETTES[i % len(PALETTES)]
-    kind = "ending" if i == len(topic["lines"]) - 1 else KINDS[i % len(KINDS)]
+    kinds = STYLES.get(style, STYLES["vox"])["kinds"]
+    kind = "ending" if i == len(topic["lines"]) - 1 else kinds[i % len(kinds)]
     line = topic["lines"][i]
     rnd = random.Random(hash(topic["id"]) + i)
     # parallax drifting circles + particles (always moving)
@@ -480,12 +542,55 @@ def _scene_frame(topic, i, t, dur, base):
         _kinetic(d, line, p, W // 2, 880, accent, 48)
         d.text((W // 2, 1085), "THE BLUEPRINT FILES", font=_font(38), fill=(255, 255, 255), anchor="ma")
 
+
+    # ---- style overlays: VFX / character / environment / lower-third ----
+    from PIL import ImageFilter
+    if style in ("cinematic","vox"):
+        # light rays + glow
+        for k in range(5):
+            ang = -0.9 + k*0.45 + math.sin(t*0.7+k)*0.08
+            x2 = W//2 + int(math.cos(ang)*900); y2 = 180 + int(math.sin(ang)*900)
+            d.polygon([(W//2,180),(x2-46,y2),(x2+46,y2)], fill=(255,240,180,26))
+        gr = 190+int(24*math.sin(t*2.2))
+        d.ellipse([W//2-gr,430-gr,W//2+gr,430+gr], outline=accent+(90,), width=16)
+    if style == "educational":
+        for gx in range(40,W,80): d.line([(gx,60),(gx,H-60)], fill=(255,255,255,28), width=2)
+        for gy in range(60,H,80): d.line([(40,gy),(W-40,gy)], fill=(255,255,255,28), width=2)
+        d.rounded_rectangle([48,118,330,168],14,fill=(255,255,255,230))
+        d.text((66,130),"DIAGRAM",font=_font(30),fill=(30,27,75))
+    if style in ("cartoon","cinematic"):
+        # colorful environment: hills + skyline silhouettes (not black)
+        d.ellipse([-220,H-330,420,H-40], fill=(22,163,74,190))
+        d.ellipse([330,H-300,W+240,H-30], fill=(13,148,136,190))
+        rnd2 = random.Random(42)
+        x=0
+        while x < W:
+            bw=rnd2.randint(52,96); bh=rnd2.randint(90,220)
+            d.rectangle([x,H-190-bh,x+bw,H-190], fill=(76,29,149,150))
+            for wy in range(H-180-bh,H-210,34):
+                d.rectangle([x+12,wy,x+28,wy+16], fill=(255,214,64,210))
+            x += bw+10
+    if style == "cartoon":
+        _cartoon_character(img, t, accent)
+        d = ImageDraw.Draw(img, "RGBA")
+    # lower third
+    lt = _ease(min(1.0,t/0.5))
+    lx = int(-430 + 478*lt)
+    d.rounded_rectangle([lx,150,lx+430,206],16,fill=(15,23,60,205))
+    d.rectangle([lx,150,lx+14,206],fill=accent)
+    d.text((lx+30,163), (topic.get("place") or "THE BLUEPRINT FILES")[:24], font=_font(27), fill=(255,255,255))
+    # smooth zoom/pan camera
+    zoom = 1.0 + 0.045*p
+    cw,ch = int(W/zoom), int(H/zoom)
+    ox = int((W-cw)*(0.5+0.28*math.sin(i*1.7+p*2.2))); oy = int((H-ch)*p*0.7)
+    img = img.crop((ox,oy,ox+cw,oy+ch)).resize((W,H), Image.LANCZOS)
+    d = ImageDraw.Draw(img, "RGBA")
     # progress bar + brand
     d.rounded_rectangle([60, 74, W - 60, 88], 7, fill=(255, 255, 255, 70))
     d.rounded_rectangle([60, 74, 60 + int((W - 120) * ((i + p) / len(topic["lines"]))), 88], 7,
                         fill=accent)
     subs = topic.get("subs") or []
-    _subtitle(d, subs[i] if i < len(subs) and subs[i] else line)
+    _subtitle(d, subs[i] if i < len(subs) and subs[i] else line, STYLES.get(style,STYLES["vox"])["caption"])
     return img
 
 
@@ -527,7 +632,7 @@ def _voice_line(text, path, voice=VOICE):
         return "silent"
 
 
-def render(topic, work, voice=VOICE):
+def render(topic, work, voice=VOICE, style="vox", landscape=False):
     """Render one documentary. Returns dict with file/thumb/duration/voice."""
     os.makedirs(work, exist_ok=True)
     lines = topic["lines"]
@@ -575,14 +680,14 @@ def render(topic, work, voice=VOICE):
     bases = [_gradient(PALETTES[i % len(PALETTES)][0], PALETTES[i % len(PALETTES)][1])
              for i in range(len(lines))]
     thumb = os.path.join(work, "thumb.jpg")
-    _scene_frame(topic, 0, 1.2, durs[0], bases[0]).save(thumb, quality=88)
+    _scene_frame(topic, 0, 1.2, durs[0], bases[0], style).save(thumb, quality=88)
     final = os.path.join(work, "final.mp4")
     cmd = (["ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+            "-s", ("1280x720" if landscape else f"{W}x{H}"), "-r", str(FPS), "-i", "-",
             "-i", voice_wav] + sfx_inputs +
            ["-filter_complex", ";".join(sfx_filt),
             "-map", "0:v", "-map", "[aout]",
-            "-vf", "scale=1080:1920:flags=lanczos,fps=30",
+            "-vf", ("scale=1920:1080:flags=lanczos,fps=30" if landscape else "scale=1080:1920:flags=lanczos,fps=30"),
             "-t", f"{total:.2f}", "-c:v", "libx264", "-preset", "ultrafast",
             "-crf", "23", "-threads", "2", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-shortest", final])
@@ -592,7 +697,12 @@ def render(topic, work, voice=VOICE):
         for i, dur in enumerate(durs):
             frames = int(dur * FPS)
             for f in range(frames):
-                img = _scene_frame(topic, i, f / FPS, dur, bases[i])
+                img = _scene_frame(topic, i, f / FPS, dur, bases[i], style)
+                if landscape:
+                    from PIL import ImageFilter
+                    bg = img.resize((1280,720)).filter(ImageFilter.GaussianBlur(28))
+                    fg = img.resize((405,720))
+                    bg.paste(fg,(437,0)); img = bg
                 proc.stdin.write(img.tobytes())
         proc.stdin.close()
     except BrokenPipeError:
@@ -600,7 +710,7 @@ def render(topic, work, voice=VOICE):
     err = proc.stderr.read().decode(errors="ignore")
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg render failed: {err[-700:]}")
-    return {"file": final, "thumb": thumb, "duration": total,
+    return {"file": final, "thumb": thumb, "duration": total, "scene_durs": durs,
             "voice_engine": engines[0], "size": os.path.getsize(final)}
 
 
@@ -652,6 +762,21 @@ def _template_topic(topic_text, long_form):
             "Because the biggest changes rarely announce themselves.",
         ]
         lines = lines[:4] + extra + lines[4:]
+    want = long_form if isinstance(long_form,int) else (26 if long_form else 7)
+    beats = ["The timeline shows the change was not sudden at all.",
+      "A closer look at the map reveals where it truly began.",
+      "The numbers rose quietly, year after year.",
+      "People closest to it noticed long before the headlines did.",
+      "Every explanation raised a new and harder question.",
+      "The turning point came when the evidence could not be ignored.",
+      "What followed reshaped everything that came after it.",
+      "Historians still debate the exact moment it changed.",
+      "The records, read carefully, tell a human story.",
+      "And that story is why it still matters today."]
+    k=0
+    while len(lines) < want:
+        lines.insert(-1, beats[k % len(beats)]); k+=1
+    lines = lines[:want]
     words = [w for w in title.split() if w.isalpha()]
     return {"id": "user-topic", "title": title,
             "stamp": " ".join(words[:2]).upper()[:18] or "UNTOLD",
@@ -659,13 +784,46 @@ def _template_topic(topic_text, long_form):
             "lines": lines, "tags": "documentary,true story,history,explained"}
 
 
+
+def _wiki_topic(topic_text, n_lines):
+    """Free research: Wikipedia REST summary (no key/token). Falls back to
+    template. Returns (topic, note)."""
+    import urllib.request, urllib.parse
+    t = topic_text.strip()
+    try:
+        q = urllib.parse.quote(t.replace(" ", "_"))
+        req = urllib.request.Request(
+            f"https://en.wikipedia.org/api/rest_v1/page/summary/{q}",
+            headers={"User-Agent": "AutoCreatorAI/1.0 (documentary research)"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            data = json.loads(r.read().decode())
+        extract = (data.get("extract") or "").strip()
+        if len(extract) > 120:
+            sents = [x.strip() for x in extract.replace("\n"," ").split(". ") if len(x.strip())>25]
+            base = _template_topic(t, n_lines)
+            lines = [base["lines"][0]] + [x.rstrip(".")+"." for x in sents[:max(2,n_lines-3)]]
+            k=0
+            while len(lines) < n_lines-1:
+                lines.append(base["lines"][1 + (k % (len(base["lines"])-2))]); k+=1
+            lines.append(base["lines"][-1])
+            base["lines"] = lines[:n_lines]
+            base["sources"] = [data.get("content_urls",{}).get("desktop",{}).get("page","Wikipedia")]
+            base["research"] = extract[:600]
+            return base, "Research: Wikipedia summary (free). English subtitles."
+    except Exception as e:
+        db.log("warn","documentary",f"Wikipedia research failed: {str(e)[:120]}")
+    return _template_topic(t, n_lines), "Wikipedia par exact page nahi mila; template script."
+
 async def build_topic(topic_text, duration="short", hindi_subtitles=True):
     """User topic -> documentary script. Gemini (if key in env) writes
     research-style script + Hindi subtitles; else honest template +
     English subtitles. Returns (topic_dict, note)."""
-    long_form = duration == "long"
-    n_lines = 26 if long_form else 7
+    n_lines = DURATIONS.get(duration, DURATIONS["short"])["lines"]
+    long_form = n_lines
     from . import gemini
+    if zero_token():
+        topic, note = _wiki_topic(topic_text, n_lines)
+        return topic, note + " Zero Website Token Mode ON: Gemini use nahi hua."
     if gemini.configured():
         prompt = (
             f'Write an original English documentary script about: "{topic_text}". '
@@ -689,7 +847,7 @@ async def build_topic(topic_text, duration="short", hindi_subtitles=True):
                              "stamp": str(data.get("stamp") or "UNTOLD")[:18].upper(),
                              "date": str(data.get("date") or "THE STORY")[:20].upper(),
                              "place": str(data.get("place") or "THE STORY")[:26].upper(),
-                             "lines": lines[:30],
+                             "lines": lines[:70],
                              "tags": str(data.get("tags") or "documentary,true story")}
                     if hindi_subtitles:
                         hindi = [str(x).strip() for x in data.get("hindi", [])]
@@ -700,8 +858,8 @@ async def build_topic(topic_text, duration="short", hindi_subtitles=True):
                     return topic, "Script: Gemini; English subtitles"
             except Exception as e:
                 db.log("warn", "documentary", f"Gemini script parse failed: {e}")
-    topic = _template_topic(topic_text, long_form)
-    note = ("Gemini key nahi hai, template script + English subtitles lage. "
+    topic, wnote = _wiki_topic(topic_text, n_lines)
+    note = wnote + (" Gemini key nahi hai, template/Wikipedia script + English subtitles lage. "
             "Hindi subtitles ke liye Render env me GEMINI_API_KEY chahiye."
             if hindi_subtitles else "Template script + English subtitles")
     return topic, note
@@ -710,6 +868,8 @@ async def build_topic(topic_text, duration="short", hindi_subtitles=True):
 async def add_hindi_subs(topic):
     """Translate built-in topic lines to Hindi via Gemini if available."""
     from . import gemini
+    if zero_token():
+        return "Zero Website Token Mode ON: Gemini skip, English subtitles lage"
     if not gemini.configured():
         return "Hindi subtitles ke liye GEMINI_API_KEY chahiye; English subtitles lage"
     raw = await gemini.generate(
@@ -771,6 +931,10 @@ def _history():
         return []
 
 
+def _kv_json(key):
+    try: return json.loads(db.kv_get(key) or "null")
+    except Exception: return None
+
 def _set_status(**kw):
     cur = {}
     try:
@@ -806,6 +970,21 @@ def status():
             "usage": _usage(), "history": _history(),
             "voices": [{"id": k, "voice": v} for k, v in VOICES.items()],
             "gemini_configured": bool(os.environ.get("GEMINI_API_KEY")),
+            "styles": [{"id":k,"label":v["label"]} for k,v in STYLES.items()],
+            "durations": [{"id":k,"label":v["label"]} for k,v in DURATIONS.items()],
+            "zero_token_mode": zero_token(),
+            "manual_approval": db.get_setting("manual_approval","0")=="1",
+            "daily_limit": int(db.get_setting("documentary_daily_limit","4") or 4),
+            "seo": _kv_json("documentary_seo"),
+            "thumbnails": _kv_json("documentary_thumbs"),
+            "srt_url": "/api/documentary/srt" if db.kv_get("documentary_srt") else None,
+            "service_table": [
+              {"task":"Render/animation","service":"Server PIL+FFmpeg (free)","cost":"₹0"},
+              {"task":"Voice-over","service":"edge-tts (free)","cost":"₹0"},
+              {"task":"Script/Hindi subtitles","service":("Template+Wikipedia (Zero Token ON)" if zero_token() else "Gemini API key / template fallback"),"cost":"₹0 / free-tier"},
+              {"task":"Publish","service":"YouTube + Instagram official APIs","cost":"₹0"},
+              {"task":"Muse subscription","service":"No official API - use nahi hoti","cost":"₹0"}],
+            "hosting_note": "Free Render server idle par so jata hai; 24/7 nahi hai. Slots server jaagne par catch-up hote hain.",
             "claude_note": "Muse subscription ka koi official API nahi hai jisse "
                            "website video bana sake. System free server rendering + "
                            "optional Gemini key use karta hai; Muse token kharch nahi hota."}
@@ -820,7 +999,7 @@ def _seo(topic):
     return title, desc, topic["tags"] + ",shorts,viral shorts,unsolved mystery"
 
 
-async def generate_and_publish(mode="publish", topic_text="", duration="short", voice="aria", hindi_subtitles=True):
+async def generate_and_publish(mode="publish", topic_text="", duration="short", voice="aria", hindi_subtitles=True, style="vox"):
     """mode='publish': render + upload YouTube+Instagram.
     mode='test': render only, save as website Testing Video preview."""
     global _running
@@ -828,12 +1007,19 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
         return {"ok": False, "error": "Documentary already ban rahi hai"}
     _running = True
     voice_id = VOICES.get(str(voice).lower(), VOICE)
+    style = style if style in STYLES else "vox"
+    if duration not in DURATIONS: duration = "short"
+    cap_note = ""
+    if duration in ("doc10","doc15","doc20","doc30"):
+        cap_note = " Free server limit: 10/15/20/30 min ki jagah ~8 min cap par banayi (render timeout se bachne ke liye)."
+    if mode=="publish" and db.get_setting("manual_approval","0")=="1":
+        mode="test"; cap_note += " Manual approval ON: sirf preview bana, publish nahi hua."
     note = ""
     if topic_text and topic_text.strip():
         topic, note = await build_topic(topic_text.strip(), duration, hindi_subtitles)
     else:
         topic = pick_topic()
-        if duration == "long":
+        if DURATIONS[duration]["lines"] > 7:
             topic = dict(topic)
             topic["lines"] = topic["lines"] + [
                 "But that is only the beginning of the story.",
@@ -846,10 +1032,22 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
                 "And that hole is exactly where the truth is hiding.",
                 "Until it is filled, this file stays open.",
             ]
+            beats=["The timeline, year by year, makes the pattern clear.",
+             "On the map, every clue points to the same place.",
+             "The numbers were checked again and again.",
+             "Witnesses who never met described the same details.",
+             "Official files were opened, then quietly closed.",
+             "New technology gave old evidence a second life.",
+             "Each answer opened a deeper question.",
+             "And the file, to this day, remains open."]
+            k=0
+            while len(topic["lines"]) < DURATIONS[duration]["lines"]:
+                topic["lines"].insert(-1, beats[k%len(beats)]); k+=1
         if hindi_subtitles:
             note = await add_hindi_subs(topic)
         else:
             note = "English subtitles"
+    note = (note or "") + cap_note
     _set_status(note=note)
     _set_status(state="rendering", topic=topic["title"], mode=mode, last_error=None)
     db.log("info", "documentary", f"Rendering '{topic['title']}' mode={mode}")
@@ -859,7 +1057,7 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             "INSERT INTO videos(script_id,title,format,status,created_at,updated_at)"
             " VALUES(NULL,?,'short','rendering',?,?)", (topic["title"], db.now(), db.now()))
         work = os.path.join(OUT, f"doc{vid}")
-        res = await asyncio.to_thread(render, topic, work, voice_id)
+        res = await asyncio.to_thread(render, topic, work, voice_id, style, DURATIONS[duration]["landscape"])
         final = os.path.join(OUT, f"video{vid}.mp4")
         os.replace(res["file"], final)
         thumb = os.path.join(OUT, f"thumb{vid}.jpg")
@@ -872,16 +1070,41 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
                    "duration_sec": round(res["duration"], 1),
                    "voice_engine": res["voice_engine"]}
         db.kv_set("documentary_preview", json.dumps(preview))
+        from . import studio
+        try:
+            db.kv_set("documentary_srt", studio.make_srt(topic, res.get("scene_durs") or []))
+            seo_pack = studio.build_seo(topic, res.get("scene_durs") or [])
+            db.kv_set("documentary_seo", json.dumps(seo_pack))
+            thumbs = studio.make_thumbnails(topic["title"], topic.get("stamp",""))
+            db.kv_set("documentary_thumbs", json.dumps(thumbs))
+        except Exception as e:
+            db.log("warn","documentary",f"SEO/thumb/SRT pack failed: {e}")
+            seo_pack = None
         result = {"ok": True, "video_id": vid, "topic": topic["title"],
                   "preview": preview, "published": [], "note": note,
-                  "duration_mode": duration, "voice": voice_id}
+                  "duration_mode": duration, "voice": voice_id, "style": style}
         _usage_bump()
         if mode == "publish":
             from . import publish
-            title, desc, tags = _seo(topic)
+            if seo_pack:
+                title, desc, tags = seo_pack["title"], seo_pack["description"], seo_pack["tags"]
+            else:
+                title, desc, tags = _seo(topic)
             for platform in ("youtube", "instagram"):
                 publish.schedule(vid, platform, title, desc, db.now(), tags=tags)
             result["published"] = await publish.run_queue()
+            # selected thumbnail -> YouTube (official API; may fail unverified)
+            try:
+                thumbs = _kv_json("documentary_thumbs") or {}
+                sel = thumbs.get("selected",0); files = thumbs.get("files") or []
+                yt_pub = next((x for x in result["published"]
+                               if x.get("result")=="published" and x.get("external_id")), None)
+                if yt_pub and files:
+                    tpath = os.path.join(OUT, os.path.basename(files[min(sel,len(files)-1)]))
+                    result["thumbnail_upload"] = await publish.set_youtube_thumbnail(
+                        yt_pub["external_id"], tpath)
+            except Exception as e:
+                result["thumbnail_upload"] = {"ok": False, "error": str(e)[:300]}
             _mark_slot_done()
         _history_add({"topic": topic["title"], "at": db.now(), "mode": mode,
                       "thumb": preview["thumb"], "url": preview["url"],
@@ -923,6 +1146,12 @@ async def maybe_run_slot():
     """Scheduler hook: daily slots 09/13/17/21 IST, catch up one missed slot.
     Old text-card autopilot is separate and stays off."""
     if db.get_setting("documentary_automation", "1") != "1" or _running:
+        return None
+    try:
+        limit = int(db.get_setting("documentary_daily_limit","4") or 4)
+    except Exception:
+        limit = 4
+    if _usage()["today"] >= limit:
         return None
     now = _ist_now()
     passed = [s for s in ("09:00", "13:00", "17:00", "21:00")

@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -332,7 +332,7 @@ async def autopilot_run(): return await autopilot.run_autopilot(force=True)
 
 class DocumentaryIn(BaseModel):
     mode: str = "publish"; topic: str = ""; duration: str = "short"
-    voice: str = "aria"; hindi_subtitles: bool = True
+    voice: str = "aria"; hindi_subtitles: bool = True; style: str = "vox"
 
 @app.get("/api/documentary/status")
 def documentary_status(): return documentary.status()
@@ -344,10 +344,59 @@ async def documentary_run(d: DocumentaryIn = DocumentaryIn()):
         return {"ok": False, "error": "Documentary already ban rahi hai, thoda wait karo"}
     asyncio.create_task(documentary.generate_and_publish(
         mode, topic_text=d.topic[:200],
-        duration="long" if d.duration == "long" else "short",
-        voice=d.voice, hindi_subtitles=d.hindi_subtitles))
+        duration=d.duration if d.duration in documentary.DURATIONS else "short",
+        voice=d.voice, hindi_subtitles=d.hindi_subtitles, style=d.style))
     return {"ok": True, "started": True, "mode": mode,
             "message": "Documentary server par ban rahi hai. Status yahin dikhega."}
+
+
+@app.get("/api/documentary/srt")
+def documentary_srt():
+    text = db.kv_get("documentary_srt")
+    if not text:
+        raise HTTPException(404, "Abhi koi SRT nahi bani - pehle documentary banao")
+    return Response(text, media_type="application/x-subrip",
+                    headers={"Content-Disposition": "attachment; filename=documentary.srt"})
+
+class ThumbIn2(BaseModel):
+    title: str = ""; stamp: str = ""; selected: int = -1
+
+@app.post("/api/documentary/thumbnails")
+async def documentary_thumbnails(t: ThumbIn2):
+    if t.selected >= 0:
+        cur = documentary._kv_json("documentary_thumbs") or {}
+        cur["selected"] = t.selected
+        db.kv_set("documentary_thumbs", json.dumps(cur))
+        return cur
+    title = t.title.strip()
+    if not title:
+        seo_pack = documentary._kv_json("documentary_seo") or {}
+        title = seo_pack.get("topic") or "The Untold Mystery"
+    thumbs = await asyncio.to_thread(studio.make_thumbnails, title[:90], t.stamp)
+    db.kv_set("documentary_thumbs", json.dumps(thumbs))
+    return thumbs
+
+@app.get("/api/documentary/seo")
+def documentary_seo():
+    return documentary._kv_json("documentary_seo") or {"empty": True,
+        "note": "Abhi SEO pack nahi bana - pehle documentary banao"}
+
+@app.post("/api/documentary/seo")
+async def documentary_seo_make(t: ThumbIn2):
+    topic_text = t.title.strip() or "Unsolved mystery"
+    topic, note = await documentary.build_topic(topic_text, "short", True)
+    pack = studio.build_seo(topic, [5.0] * len(topic["lines"]))
+    pack["note"] = note
+    db.kv_set("documentary_seo", json.dumps(pack))
+    return pack
+
+@app.get("/api/documentary/viral-analysis")
+async def documentary_viral():
+    return await studio.viral_analysis()
+
+@app.get("/api/documentary/agent")
+def documentary_agent():
+    return studio.agent_status()
 
 @app.post("/api/comments/run")
 async def comments_run(): return await autopilot.run_comment_replies()
