@@ -751,7 +751,8 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
                         fill=accent)
     subs = topic.get("subs") or []
     _sub = _ed.get("subtitle") or (subs[i] if i < len(subs) and subs[i] else line)
-    _subtitle(d, _sub, STYLES.get(style,STYLES["vox"])["caption"])
+    if db.get_setting("subtitles_enabled", "1") != "0":
+        _subtitle(d, _sub, STYLES.get(style,STYLES["vox"])["caption"])
     if _ed.get("overlay"):
         _kinetic(d, str(_ed["overlay"])[:60], min(1.0, t/0.6), W//2, 300, accent, 44)
     _tr = str(_ed.get("transition") or "")
