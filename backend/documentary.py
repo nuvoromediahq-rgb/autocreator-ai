@@ -1,8 +1,9 @@
 """In-app documentary automation: colorful motion-graphics documentary shorts
 generated AND uploaded by this server itself (no Muse chat involved).
 
-Style (user feedback 2026-12-20): COLORFUL animation - deep blue / teal /
-orange / red / purple gradients, never black-and-black. Every scene moves:
+Style (user feedback 2026-12-20): natural story environments only -
+blue sky+clouds, city, forest, ocean, mountain, space. NO flat red/orange
+gradient backgrounds, NO hazard stripes. Character walks in every scene. Every scene moves:
 stamp scale-in, date tiles dropping, map route drawing, newspaper fly-in,
 pulse rings, sliding panels, sunrise ending. Kinetic word-by-word text,
 small burned subtitles, engaging female voice (Aria, expressive rate/pitch),
@@ -181,14 +182,14 @@ TOPICS = [
 
 # colorful palettes: (top, bottom, accent, accent2) - never black-dominant
 PALETTES = [
-    ((249, 115, 22), (190, 24, 60), (255, 214, 64), (255, 255, 255)),    # orange->crimson
-    ((14, 116, 144), (30, 64, 175), (45, 212, 191), (255, 214, 64)),     # teal->blue
-    ((21, 94, 117), (22, 163, 74), (250, 204, 21), (255, 255, 255)),     # teal->green map
-    ((190, 24, 60), (124, 58, 237), (255, 214, 64), (255, 255, 255)),    # crimson->purple
-    ((124, 58, 237), (236, 72, 153), (103, 232, 249), (255, 255, 255)),  # purple->pink
-    ((2, 132, 199), (13, 148, 136), (251, 146, 60), (255, 255, 255)),    # sky->teal
-    ((217, 119, 6), (185, 28, 28), (254, 240, 138), (255, 255, 255)),    # amber->red
-    ((13, 148, 136), (249, 115, 22), (255, 255, 255), (255, 214, 64)),   # teal->orange sunrise
+    ((24, 78, 190), (125, 199, 248), (250, 204, 21), (255, 255, 255)),   # blue sky
+    ((14, 116, 144), (103, 232, 249), (250, 204, 21), (255, 255, 255)),  # teal sea sky
+    ((21, 101, 52), (134, 239, 172), (254, 240, 138), (255, 255, 255)),  # forest green
+    ((12, 30, 90), (56, 120, 210), (125, 211, 252), (255, 255, 255)),    # space navy
+    ((2, 132, 199), (186, 230, 253), (22, 163, 74), (255, 255, 255)),    # mountain sky
+    ((8, 90, 140), (45, 212, 191), (254, 240, 138), (255, 255, 255)),    # ocean teal
+    ((30, 90, 160), (165, 220, 250), (34, 197, 94), (255, 255, 255)),    # city morning
+    ((16, 70, 120), (110, 200, 235), (250, 204, 21), (255, 255, 255)),   # deep sky
 ]
 KINDS = ["hook", "date", "map", "chart", "timeline", "news", "infographic", "pulse", "panels", "news"]
 STYLES = {
@@ -323,16 +324,16 @@ def _cartoon_character(img, t, accent):
     sw = math.sin(t*5.2)*30
     d.line([(cx-8,cy+118),(cx-8+sw,cy+188)], fill=(30,27,75), width=17)
     d.line([(cx+16,cy+118),(cx+16-sw,cy+188)], fill=(30,27,75), width=17)
-    d.ellipse([cx-30+sw,cy+180,cx+6+sw,cy+200], fill=(220,38,38))
-    d.ellipse([cx-2-sw,cy+180,cx+34-sw,cy+200], fill=(220,38,38))
+    d.ellipse([cx-30+sw,cy+180,cx+6+sw,cy+200], fill=(2,132,199))
+    d.ellipse([cx-2-sw,cy+180,cx+34-sw,cy+200], fill=(2,132,199))
     # body jacket
-    d.rounded_rectangle([cx-46,cy+18,cx+54,cy+132],26,fill=(249,115,22))
+    d.rounded_rectangle([cx-46,cy+18,cx+54,cy+132],26,fill=(13,148,136))
     d.polygon([(cx-6,cy+24),(cx+22,cy+24),(cx+8,cy+86)],fill=(255,255,255))
     # waving arm
     wave = math.sin(t*7.0)*26
-    d.line([(cx+46,cy+42),(cx+104,cy-28+wave)], fill=(249,115,22), width=19)
+    d.line([(cx+46,cy+42),(cx+104,cy-28+wave)], fill=(13,148,136), width=19)
     d.ellipse([cx+88,cy-48+wave,cx+122,cy-14+wave], fill=(255,205,160))
-    d.line([(cx-42,cy+42),(cx-84,cy+104)], fill=(249,115,22), width=19)
+    d.line([(cx-42,cy+42),(cx-84,cy+104)], fill=(13,148,136), width=19)
     d.ellipse([cx-100,cy+92,cx-68,cy+124], fill=(255,205,160))
     # head, hair, face
     d.ellipse([cx-52,cy-92,cx+58,cy+24], fill=(255,205,160))
@@ -346,7 +347,7 @@ def _cartoon_character(img, t, accent):
     d.arc([cx-26,cy-52,cx-2,cy-30],200,340,fill=(30,27,75),width=4)
     d.arc([cx+12,cy-52,cx+36,cy-30],200,340,fill=(30,27,75),width=4)
     mh = 8+int(abs(math.sin(t*9.0))*13)  # talking
-    d.ellipse([cx-13,cy-8,cx+15,cy-8+mh],fill=(153,27,27))
+    d.ellipse([cx-13,cy-8,cx+15,cy-8+mh],fill=(146,64,64))
     d.ellipse([cx-44,cy-16,cx-22,cy+2],fill=(251,146,60,150))
     d.ellipse([cx+30,cy-16,cx+52,cy+2],fill=(251,146,60,150))
     # speech bubble
@@ -355,7 +356,7 @@ def _cartoon_character(img, t, accent):
         bw=int(190*bp)
         d.rounded_rectangle([cx+92,cy-128,cx+92+bw,cy-66],20,fill=(255,255,255,242))
         d.polygon([(cx+104,cy-66),(cx+128,cy-66),(cx+92,cy-34)],fill=(255,255,255,242))
-        if bp>0.7: d.text((cx+112,cy-112),"WOW!",font=_font(34),fill=(190,24,60))
+        if bp>0.7: d.text((cx+112,cy-112),"WOW!",font=_font(34),fill=(21,94,160))
 
 KEYWORD_KINDS = [
  (("number","numbers","percent","million","millions","thousand","grew","rose","fell","data","record","feet","kilometre","degrees","journeys"), "chart"),
@@ -424,13 +425,13 @@ def _illustration(d, line, t, accent):
         d.polygon([(60,cy+210),(300,cy-160),(520,cy+210)],fill=(241,245,249))
         d.polygon([(300,cy-160),(380,cy-10),(300,cy+40),(225,cy-5)],fill=(186,230,253))
         d.polygon([(330,cy+210),(540,cy-60),(680,cy+210)],fill=(203,225,245))
-        d.polygon([(cx-90,cy+210),(cx,cy+70+bob*0.3),(cx+95,cy+210)],fill=(249,115,22))
+        d.polygon([(cx-90,cy+210),(cx,cy+70+bob*0.3),(cx+95,cy+210)],fill=(13,148,136))
         d.polygon([(cx-32,cy+210),(cx,cy+125),(cx+34,cy+210)],fill=(120,53,15))
     elif any(w in low for w in ("city","town","colony","village","house","building")):
         rnd=random.Random(7); x=70
         while x<W-90:
             bw=rnd.randint(64,104); bh=rnd.randint(150,330)
-            d.rectangle([x,cy+215-bh,x+bw,cy+215],fill=rnd.choice([(124,58,237),(14,116,144),(190,24,60),(217,119,6)]))
+            d.rectangle([x,cy+215-bh,x+bw,cy+215],fill=rnd.choice([(37,99,235),(14,116,144),(21,94,160),(8,145,178)]))
             for wy in range(cy+235-bh,cy+185,42):
                 d.rectangle([x+14,wy,x+32,wy+20],fill=(255,214,64))
             x+=bw+14
@@ -445,14 +446,14 @@ def _illustration(d, line, t, accent):
         px=cx-220+int((t*70)%440)
         d.ellipse([px-130,cy-40+bob,px+140,cy+45+bob],fill=(255,255,255))
         d.polygon([(px-10,cy),(px+80,cy-105+bob),(px+125,cy)],fill=accent)
-        d.polygon([(px-125,cy-15+bob),(px-185,cy-95+bob),(px-90,cy+5+bob)],fill=(220,38,38))
+        d.polygon([(px-125,cy-15+bob),(px-185,cy-95+bob),(px-90,cy+5+bob)],fill=(2,132,199))
     elif any(w in low for w in ("clock","time","seconds","night","morning","signal","radio","space","star")):
         d.ellipse([cx-155,cy-155+bob,cx+155,cy+155+bob],fill=(255,251,235),outline=accent,width=14)
         for k in range(12):
             a=k*math.pi/6
             d.line([(cx+math.cos(a)*125,cy+bob+math.sin(a)*125),(cx+math.cos(a)*142,cy+bob+math.sin(a)*142)],fill=(30,27,75),width=7)
         a1=-math.pi/2+t*0.9; a2=-math.pi/2+t*0.15
-        d.line([(cx,cy+bob),(cx+math.cos(a1)*105,cy+bob+math.sin(a1)*105)],fill=(220,38,38),width=10)
+        d.line([(cx,cy+bob),(cx+math.cos(a1)*105,cy+bob+math.sin(a1)*105)],fill=(2,132,199),width=10)
         d.line([(cx,cy+bob),(cx+math.cos(a2)*72,cy+bob+math.sin(a2)*72)],fill=(30,27,75),width=13)
     else:
         return False
@@ -480,30 +481,24 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         px = (rnd.randint(0, W) + t * (30 + k * 3)) % W
         py = (rnd.randint(0, H) - t * 22) % H
         d.ellipse([px, py, px + 5, py + 5], fill=(255, 255, 255, 130))
-    # sliding diagonal stripes top/bottom
-    off = int(t * 90) % 90
-    for x in range(-90, W + 90, 90):
-        d.polygon([(x + off, 0), (x + off + 34, 0), (x + off - 8, 44), (x + off - 42, 44)],
-                  fill=accent + (200,))
-        d.polygon([(x - off, H), (x - off + 34, H), (x - off + 76, H - 44), (x - off + 42, H - 44)],
-                  fill=accent + (200,))
+    # (hazard stripes removed per user feedback)
 
     from . import studio_core as _envcore
-    _env_early = _envcore.env_for(line)
-    if not _env_early and kind not in ("hook", "chart", "infographic", "news", "timeline", "ending"):
-        _env_early = ["city", "forest", "ocean", "mountain", "lab"][i % 5]  # har scene alag background
+    _env_early = _envcore.env_for(line) or _envcore.env_for(topic.get("title",""))
+    if not _env_early:
+        _env_early = ["city", "forest", "ocean", "mountain", "city", "forest"][i % 6]  # har scene alag natural background
     import re as _re
     _journey = bool(_re.search(r"\b(train|journey|bridge|rail|travel|cloud|clouds|sky|flight|plane)\b", line.lower()))
-    if _journey and kind not in ("hook", "chart"):
+    if _journey:
         _envcore.draw_perspective_journey(img, t, accent)
         d = ImageDraw.Draw(img, "RGBA")
-    elif _env_early == "city" and kind not in ("hook",):
+    elif _env_early == "city":
         _envcore.draw_city3d(img, t, ground=H - 300)
         d = ImageDraw.Draw(img, "RGBA")
-    elif _env_early and kind not in ("hook",):
+    elif _env_early:
         _envcore.draw_environment(img, _env_early, t)
         d = ImageDraw.Draw(img, "RGBA")
-    if _journey and kind not in ("hook", "chart"):
+    if _journey:
         _kinetic(d, line, p, W // 2, 300, accent, 54)
     elif kind == "hook":
         # stamp scale-in with overshoot + slight rotation
@@ -563,16 +558,16 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
                 break
             a, b = pts[s], pts[s + 1]
             end = (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
-            d.line([a, end], fill=(220, 38, 38), width=9)
+            d.line([a, end], fill=(2, 132, 199), width=9)
         for j, (px, py) in enumerate(pts):
             if drawn >= j - 0.01:
                 pulse = 13 + 6 * math.sin(t * 6 + j)
                 d.ellipse([px - pulse - 8, py - pulse - 8, px + pulse + 8, py + pulse + 8],
                           outline=(220, 38, 38, 160), width=4)
-                d.ellipse([px - 13, py - 13, px + 13, py + 13], fill=(220, 38, 38),
+                d.ellipse([px - 13, py - 13, px + 13, py + 13], fill=(2, 132, 199),
                           outline=(255, 255, 255), width=4)
         d.text((150, card_y + 428), "START", font=_font(28), fill=(30, 27, 75), anchor="ma")
-        d.text((505, card_y + 88), topic["place"][:18], font=_font(24), fill=(185, 28, 28), anchor="ma")
+        d.text((505, card_y + 88), topic["place"][:18], font=_font(24), fill=(21, 94, 160), anchor="ma")
         _kinetic(d, line, p, W // 2, 900, accent, 48)
     elif kind == "news":
         # newspaper card fly-in + rotate settle + highlight sweep
@@ -580,7 +575,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         card = Image.new("RGBA", (580, 430), (0, 0, 0, 0))
         cd = ImageDraw.Draw(card)
         cd.rounded_rectangle([6, 6, 574, 424], 18, fill=(255, 251, 235), outline=(120, 80, 20), width=3)
-        cd.rectangle([6, 6, 574, 74], fill=(185, 28, 28))
+        cd.rectangle([6, 6, 574, 74], fill=(21, 94, 160))
         cd.text((290, 40), "THE DAILY MYSTERY", font=_font(36), fill=(255, 255, 255), anchor="mm")
         hl = _wrap(cd, topic["title"], _font(42), 510)[:3]
         y = 105
@@ -606,7 +601,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         d.text((W // 2, 245), "THE NUMBERS", font=_font(38), fill=(30, 27, 75), anchor="ma")
         vals = [0.35, 0.62, 0.48, 0.85, 1.0]
         labels = ["START", "RISE", "DIP", "SURGE", "PEAK"]
-        cols = [(249,115,22),(14,116,144),(124,58,237),(236,72,153),(220,38,38)]
+        cols = [(13,148,136),(14,116,144),(37,99,235),(34,197,94),(2,132,199)]
         base_y = 640
         for j, v in enumerate(vals):
             bp = _ease(min(1.0, max(0.0, (t - 0.3 - j * 0.22) / 0.7)))
@@ -638,7 +633,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
             d.text((x, y_line + 70), yr[:9], font=_font(27), fill=(255, 255, 255), anchor="ma")
             d.line([(x, y_line - r + bob), (x, y_line - 120)], fill=(255, 255, 255, 170), width=4)
             d.rounded_rectangle([x - 52, y_line - 185, x + 52, y_line - 122], 14, fill=(255, 255, 255))
-            d.text((x, y_line - 168), str(j + 1), font=_font(40), fill=(190, 24, 60), anchor="ma")
+            d.text((x, y_line - 168), str(j + 1), font=_font(40), fill=(21, 94, 160), anchor="ma")
         _kinetic(d, line, p, W // 2, 850, accent, 48)
     elif kind == "infographic":
         # big-number infographic card, counting up
@@ -649,7 +644,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         d.rectangle([72, card_y, W - 72, card_y + 92], fill=accent)
         d.text((W // 2, card_y + 46), "KEY FACT", font=_font(40), fill=(255, 255, 255), anchor="mm")
         num = int(100 * _ease(min(1.0, max(0.0, (t - 0.5) / (dur - 1.4)))))
-        d.text((W // 2, card_y + 245), f"{num}%", font=_font(150), fill=(190, 24, 60), anchor="mm")
+        d.text((W // 2, card_y + 245), f"{num}%", font=_font(150), fill=(21, 94, 160), anchor="mm")
         d.rounded_rectangle([130, card_y + 345, W - 130, card_y + 378], 16, fill=(226, 232, 240))
         d.rounded_rectangle([130, card_y + 345, 130 + int((W - 260) * num / 100), card_y + 378],
                             16, fill=(22, 163, 74))
@@ -666,7 +661,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         bob = math.sin(t * 3.2) * 14
         d.ellipse([cx - 105, cy - 105 + bob, cx + 105, cy + 105 + bob], fill=(255, 255, 255))
         d.ellipse([cx - 105, cy - 105 + bob, cx + 105, cy + 105 + bob], outline=accent, width=10)
-        d.text((cx, cy + bob), "?", font=_font(150), fill=(190, 24, 60), anchor="mm")
+        d.text((cx, cy + bob), "?", font=_font(150), fill=(21, 94, 160), anchor="mm")
         _kinetic(d, line, p, W // 2, 830, accent, 50)
     elif kind == "panels":
         # sliding color panels with numbered beats
@@ -693,7 +688,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
             d.line([(x1, y1), (x2, y2)], fill=(255, 214, 64, 220), width=13)
         d.ellipse([W // 2 - 128, sun_y - 128, W // 2 + 128, sun_y + 128], fill=(255, 214, 64))
         d.ellipse([W // 2 - 128, sun_y - 128, W // 2 + 128, sun_y + 128], outline=(255, 255, 255), width=8)
-        d.text((W // 2, sun_y), "?", font=_font(140), fill=(190, 24, 60), anchor="mm")
+        d.text((W // 2, sun_y), "?", font=_font(140), fill=(21, 94, 160), anchor="mm")
         _kinetic(d, line, p, W // 2, 880, accent, 48)
         d.text((W // 2, 1085), "THE BLUEPRINT FILES", font=_font(38), fill=(255, 255, 255), anchor="ma")
 
@@ -720,14 +715,17 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     _env = _core.env_for(line)
     _low = (line + " " + topic.get("title", "")).lower()
     if kind == "map" or (kind == "hook" and any(w in _low for w in ("city", "world", "earth", "million"))):
-        _core.draw_globe(img, t, cy=445 if kind == "map" else 470,
-                         R=168 if kind == "map" else 150, accent=accent)
+        _core.draw_globe(img, t, cy=445 if kind == "map" else 425,
+                         R=168 if kind == "map" else 112, accent=accent)
         d = ImageDraw.Draw(img, "RGBA")
     pass  # environment already drawn under scene content
-    if style in ("cartoon", "cinematic", "vox", "coded_3d", "stickman") or _env:
-        _core.draw_rig(img, t, accent,
-                       state=_core.RIG_STATE_FOR.get(kind, "talk"))
-        d = ImageDraw.Draw(img, "RGBA")
+    # character MOVES every scene: walks across frame, gestures, talks, points
+    _walk_cx = int(95 + _ease(p) * (W - 190)) if i % 2 == 0 else int(W - 95 - _ease(p) * (W - 190))
+    _state = "walk" if p < 0.72 else _core.RIG_STATE_FOR.get(kind, "point")
+    if _state in ("idle", "talk"):
+        _state = "point" if kind in ("map", "timeline") else "explain"
+    _core.draw_rig(img, t + i * 1.37, accent, state=_state, cx=_walk_cx, ground=H-64, scale=0.82)
+    d = ImageDraw.Draw(img, "RGBA")
     # lower third
     lt = _ease(min(1.0,t/0.5))
     lx = int(-430 + 478*lt)
@@ -738,7 +736,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     _ed = (topic.get("scene_edits") or [{}]*len(topic["lines"]))[i] if i < len(topic.get("scene_edits") or []) else {}
     _z0 = float(_ed.get("zoom_start") or _ed.get("zoom") or 100) / 100.0
     _z1 = float(_ed.get("zoom_end") or _ed.get("zoom") or 100) / 100.0
-    zoom = (1.0 + 0.045*p) * (_z0 + (_z1 - _z0) * _ease(p))
+    zoom = (1.0 + 0.075*p) * (_z0 + (_z1 - _z0) * _ease(p))
     zoom = max(1.0, min(2.2, zoom))
     cw,ch = int(W/zoom), int(H/zoom)
     _px = float(_ed.get("pan_start") or 0) + (float(_ed.get("pan_end") or 0) - float(_ed.get("pan_start") or 0)) * _ease(p)

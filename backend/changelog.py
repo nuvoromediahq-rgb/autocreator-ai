@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-20", "title": "Natural background + chalta character 🌤️🚶",
+     "detail": "Laal/orange flat gradient background aur hazard stripes poori tarah hata diye. Ab har scene me kahani ke hisaab se natural mahaul: neela aasmaan+baadal, sheher, jungle, samundar, pahad, space. Character har scene me frame ke paar chalta hai, haath ke ishare, sir ka bob, bolta muh, point karta hai. Camera har scene me zoom/pan karta hai. Antigravity (Google ka IDE/agent platform) website ke andar embed nahi ho sakta, wo alag desktop tool hai - worker ke liye RENDER_WORKER_URL hi sahi rasta hai, fake integration nahi kiya."},
     {"date": "2026-12-20", "title": "Render Jobs + Video Ware audit 🧵🎬",
      "detail": "Har documentary render ab ek job hai: unique ID, stage progress %, Cancel aur Retry button Home (Testing Video ke neeche) aur Automation Agent me, worker health (FFmpeg/CPU/RAM/disk). Cancel render ke beech encode nahi rokta lekin publish/backup rok deta hai. Video Ware (make-ware) audit kiya: Next.js+NestJS+PocketBase+Redis wala bhaari AGPL editor hai, free server par nahi chalega aur purana Timeline Editor replace nahi kiya - uska job-queue pattern yahin halke me bana diya. Reports docs me: EDITOR_INTEGRATION_REPORT, RENDER_WORKER_REPORT, COMPLIANCE_REPORT, VIDEO_EDITING_TRAINING. Sach: 500 video/day free server par mumkin nahi (ek render ~6.5 min, practical 4 slot/day); Windows PC ko local worker bana kar RENDER_WORKER_URL se jod sakte ho. Facebook bilkul nahi."},
     {"date": "2026-12-20", "title": "Telegram Storage archive ✈️",

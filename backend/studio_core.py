@@ -10,7 +10,10 @@ TECH_NOTE = ("Actual engine: Python PIL code animation + FFmpeg (free, server-sa
  "nahi chalega), Remotion (Node+Chromium heavy, license company use par paid), "
  "Motion Canvas (Node render heavy), Manim (LaTeX/ffmpeg deps heavy, sirf diagrams). "
  "Inhe alag bade server par joda ja sakta hai; yahan code-based rig/environment "
- "animation hi asal engine hai.")
+ "animation hi asal engine hai. Antigravity (Google ka IDE/agent platform) "
+ "website ke andar embed nahi ho sakta - wo alag desktop tool hai; use "
+ "code likhne/worker chalane ke liye bahar se istemal kar sakte ho, "
+ "RENDER_WORKER_URL se worker jodna hi sahi rasta hai. Fake integration nahi.")
 
 # ---------- character rig: separate parts, joint angles, states ----------
 def _limb(d, x, y, length, angle_deg, color, width=17):
@@ -42,18 +45,18 @@ def draw_rig(img, t, accent, state="talk", cx=128, ground=None, scale=1.0, mouth
         knee_x, knee_y = _limb(d, hip_x, hip_y, 92 * s, thigh, (30, 27, 75), int(19 * s))
         shin = thigh - max(0, math.sin(ph * sgn)) * 42
         fx, fy = _limb(d, knee_x, knee_y, 92 * s, shin, (30, 27, 75), int(16 * s))
-        d.ellipse([fx - 24 * s, fy - 8 * s, fx + 26 * s, fy + 12 * s], fill=(220, 38, 38))
+        d.ellipse([fx - 24 * s, fy - 8 * s, fx + 26 * s, fy + 12 * s], fill=(2, 132, 199))
     # torso (jacket) slight lean
     lean = 8 if state == "run" else 3 * math.sin(t * 2)
     d.rounded_rectangle([cx - 48 * s, sh_y - 14 * s, cx + 56 * s, hip_y + 16 * s],
-                        int(26 * s), fill=(249, 115, 22))
+                        int(26 * s), fill=(13, 148, 136))
     d.polygon([(cx - 8 * s, sh_y), (cx + 24 * s, sh_y), (cx + 8 * s, sh_y + 64 * s)],
               fill=(255, 255, 255))
     # arms: upper + forearm joints per state
     def arm(side, upper, fore):
         sx, sy = cx + side * 46 * s, sh_y + 16 * s
-        ex, ey = _limb(d, sx, sy, 74 * s, upper, (249, 115, 22), int(19 * s))
-        hx, hy = _limb(d, ex, ey, 68 * s, fore, (249, 115, 22), int(16 * s))
+        ex, ey = _limb(d, sx, sy, 74 * s, upper, (13, 148, 136), int(19 * s))
+        hx, hy = _limb(d, ex, ey, 68 * s, fore, (13, 148, 136), int(16 * s))
         d.ellipse([hx - 17 * s, hy - 17 * s, hx + 17 * s, hy + 17 * s], fill=(255, 205, 160))
     if state == "point":
         arm(1, -105, -100); arm(-1, 18, 30)
@@ -63,17 +66,22 @@ def draw_rig(img, t, accent, state="talk", cx=128, ground=None, scale=1.0, mouth
     elif state == "react":
         arm(1, -150 + math.sin(t * 10) * 14, -165); arm(-1, 150, 165)
     elif state in ("walk", "run"):
-        arm(1, swing * 0.8, swing * 0.8 - 24); arm(-1, -swing * 0.8, -swing * 0.8 - 24)
+        # one arm swings with walk, other gestures/points while talking
+        arm(-1, -swing * 0.8, -swing * 0.8 - 24)
+        if math.sin(t * 1.9) > 0.15:
+            arm(1, -88 + math.sin(t * 7) * 20, -118 + math.sin(t * 7 + 1) * 24)
+        else:
+            arm(1, swing * 0.8, swing * 0.8 - 24)
     elif state == "talk":
         arm(1, -55 + math.sin(t * 7) * 22, -95 + math.sin(t * 7 + 1) * 26)
         arm(-1, 22, 38 + math.cos(t * 5) * 10)
     else:  # idle breathing
         arm(1, 12 + math.sin(t * 2) * 5, 22); arm(-1, -12 - math.sin(t * 2) * 5, -22)
     # head + face
-    hx = cx + lean * s
+    hx = cx + lean * s + math.sin(ph) * 4 * s  # head bob/sway
     d.ellipse([hx - 54 * s, head_cy - 56 * s, hx + 58 * s, head_cy + 58 * s], fill=(255, 205, 160))
     d.pieslice([hx - 58 * s, head_cy - 64 * s, hx + 62 * s, head_cy + 34 * s], 180, 360,
-               fill=(76, 29, 149))
+               fill=(41, 32, 28))
     blink = (t % 2.7) > 2.52
     wide = state == "react"
     for ex in (hx - 24 * s, hx + 24 * s):
@@ -89,10 +97,10 @@ def draw_rig(img, t, accent, state="talk", cx=128, ground=None, scale=1.0, mouth
     d.arc([hx + 12 * s, head_cy + brow * s - 14 * s, hx + 38 * s, head_cy + brow * s + 10 * s],
           200, 340, fill=(30, 27, 75), width=4)
     amp = mouth_amp if mouth_amp is not None else abs(math.sin(t * 9.0)) * (0.6 + 0.4 * math.sin(t * 2.3))
-    if state in ("idle", "walk", "run"):
-        amp *= 0.25
+    if state == "idle":
+        amp *= 0.25  # walk/run me bhi bolta hai (talk mouth)
     mh = (4 + amp * 20) * s
-    d.ellipse([hx - 14 * s, head_cy + 26 * s, hx + 16 * s, head_cy + 26 * s + mh], fill=(153, 27, 27))
+    d.ellipse([hx - 14 * s, head_cy + 26 * s, hx + 16 * s, head_cy + 26 * s + mh], fill=(146, 64, 64))
     d.ellipse([hx - 46 * s, head_cy + 16 * s, hx - 22 * s, head_cy + 34 * s], fill=(251, 146, 60, 150))
     d.ellipse([hx + 32 * s, head_cy + 16 * s, hx + 54 * s, head_cy + 34 * s], fill=(251, 146, 60, 150))
     return img
@@ -136,7 +144,7 @@ def draw_environment(img, env, t):
                            (x, ground - th)], fill=col)
         d.rectangle([0, ground, W, H], fill=(20, 83, 45, 230))
     elif env == "city":
-        for layer, (col, spd) in enumerate([((109, 40, 217, 110), 8), ((76, 29, 149, 175), 20)]):
+        for layer, (col, spd) in enumerate([((90, 130, 190, 110), 8), ((51, 85, 140, 175), 20)]):
             rnd = random.Random(200 + layer); x = -((t * spd) % 140)
             while x < W:
                 bw, bh = rnd.randint(70, 120), rnd.randint(180, 460 - layer * 60)
@@ -453,7 +461,7 @@ def draw_sky(img, t, top, bottom, seed=1):
     W, H = img.width, img.height
     mid = _mix(top, bottom, 0.45)
     # warm horizon band
-    horizon = _mix(bottom, (255, 183, 77), 0.35)
+    horizon = _mix(bottom, (235, 248, 255), 0.45)  # pale natural horizon, no orange band
     strip = Image.new("RGB", (1, H))
     for y in range(H):
         f = y / H
@@ -481,9 +489,9 @@ def draw_sky(img, t, top, bottom, seed=1):
     d.ellipse([sx - 56, sy - 56, sx + 56, sy + 56], fill=(255, 226, 120, 255))
     d.ellipse([sx - 56, sy - 56, sx + 56, sy + 56], outline=(255, 255, 255, 220), width=5)
     # moving clouds, two depth layers (parallax speeds)
-    for layer, (spd, alpha, scale) in enumerate([(16, 120, 0.75), (34, 205, 1.15)]):
+    for layer, (spd, alpha, scale) in enumerate([(16, 85, 0.7), (34, 140, 1.05)]):
         crnd = random.Random(seed * 31 + layer * 7)
-        for k in range(5):
+        for k in range(4):
             bx = (crnd.randint(-160, W) + t * spd) % (W + 340) - 170
             by = crnd.randint(50, int(H * 0.42))
             s = scale * (0.8 + crnd.random() * 0.5)
@@ -493,7 +501,7 @@ def draw_sky(img, t, top, bottom, seed=1):
                           fill=(255, 255, 255, alpha))
     return img
 
-def draw_globe(img, t, cx=None, cy=None, R=235, accent=(220, 38, 38)):
+def draw_globe(img, t, cx=None, cy=None, R=235, accent=(2, 132, 199)):
     """Pseudo-3D rotating globe: sphere shading, moving lat/long lines,
     continent blobs rotating, route arc with travelling dot."""
     from PIL import ImageDraw
@@ -616,11 +624,11 @@ def draw_city3d(img, t, ground=None):
     x = -((t * 7) % 150)
     while x < W + 60:
         bw, bh = rnd.randint(80, 140), rnd.randint(260, 560)
-        d.rectangle([x, ground - bh, x + bw, ground], fill=(67, 56, 150, 120))
+        d.rectangle([x, ground - bh, x + bw, ground], fill=(90, 120, 170, 120))
         x += bw + 22
     # mid 3D buildings
     rnd = random.Random(7)
-    cols = [(124, 58, 237), (14, 116, 144), (190, 24, 60), (217, 119, 6),
+    cols = [(37, 99, 235), (14, 116, 144), (21, 94, 160), (8, 145, 178),
             (2, 132, 199), (22, 163, 74)]
     x = -40 - ((t * 16) % 190)
     bi = 0
@@ -664,11 +672,11 @@ def draw_city3d(img, t, ground=None):
                   fill=(254, 240, 138, 235))
     # vehicles: train far lane, bus + cars near lanes, opposite directions
     tx = (t * 150) % (W + 560) - 300
-    _vehicle(d, tx, ground + 52, 0.62, (220, 38, 38), "train")
+    _vehicle(d, tx, ground + 52, 0.62, (2, 132, 199), "train")
     bx = W - ((t * 105) % (W + 420)) + 60
-    _vehicle(d, bx, ground + 128, 0.95, (249, 115, 22), "bus")
+    _vehicle(d, bx, ground + 128, 0.95, (13, 148, 136), "bus")
     for k, (spd, lane, col) in enumerate([(190, 196, (14, 165, 233)),
-                                           (240, 252, (236, 72, 153))]):
+                                           (240, 252, (34, 197, 94))]):
         cxv = ((t * spd + k * 430) % (W + 360)) - 180
         _vehicle(d, cxv, ground + lane, 1.05 + k * 0.22, col, "car")
     # street lights with glow
@@ -679,7 +687,7 @@ def draw_city3d(img, t, ground=None):
         d.ellipse([lx - 13, ground - 131, lx + 13, ground - 105], fill=(255, 226, 120))
     return img
 
-def draw_perspective_journey(img, t, accent=(220, 38, 38)):
+def draw_perspective_journey(img, t, accent=(2, 132, 199)):
     """Reference-style depth: blue gradient sky, fluffy cloud sea below,
     long rail bridge receding to horizon vanishing point, train travelling
     away shrinking with perspective. Original composition."""
@@ -765,8 +773,8 @@ def draw_perspective_journey(img, t, accent=(220, 38, 38)):
         s = 1.25 * (1 - f) ** 1.6 + 0.10
         cw, ch = 300 * s, 150 * s
         cx = vp_x + math.sin(t * 2 + car) * 3 * s
-        col = [(220, 38, 38), (249, 115, 22), (14, 165, 233), (22, 163, 74),
-               (124, 58, 237)][car % 5]
+        col = [(2, 132, 199), (13, 148, 136), (14, 165, 233), (22, 163, 74),
+               (37, 99, 235)][car % 5]
         # side face (depth) + front face
         d.polygon([(cx + cw / 2, y - ch), (cx + cw / 2 + 34 * s, y - ch - 22 * s),
                    (cx + cw / 2 + 34 * s, y - 22 * s), (cx + cw / 2, y)],

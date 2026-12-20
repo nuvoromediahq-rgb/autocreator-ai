@@ -40,3 +40,8 @@ renders when on, local engine is the fallback. No paid cloud activated.
 A GitHub repository is not a free cloud server; Video Ware/Redis/
 PocketBase were audited and not installed on free hosting (see
 EDITOR_INTEGRATION_REPORT.md).
+
+
+## Antigravity note (2026-12-20)
+
+Google Antigravity is an IDE/agent platform (desktop tool), not an embeddable website component or render API. It cannot be added inside this website. Use it externally to write code or run a worker, and connect that worker via `RENDER_WORKER_URL`. No fake integration.
