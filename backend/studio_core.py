@@ -678,3 +678,116 @@ def draw_city3d(img, t, ground=None):
         d.ellipse([lx - 34, ground - 152, lx + 34, ground - 84], fill=(255, 214, 64, 70))
         d.ellipse([lx - 13, ground - 131, lx + 13, ground - 105], fill=(255, 226, 120))
     return img
+
+def draw_perspective_journey(img, t, accent=(220, 38, 38)):
+    """Reference-style depth: blue gradient sky, fluffy cloud sea below,
+    long rail bridge receding to horizon vanishing point, train travelling
+    away shrinking with perspective. Original composition."""
+    from PIL import Image, ImageDraw
+    W, H = img.width, img.height
+    # blue gradient sky (deep top -> pale horizon)
+    strip = Image.new("RGB", (1, H))
+    for y in range(H):
+        f = y / H
+        if f < 0.55:
+            col = _mix((24, 78, 190), (86, 156, 240), f / 0.55)
+        else:
+            col = _mix((86, 156, 240), (214, 238, 255), (f - 0.55) / 0.45)
+        strip.putpixel((0, y), col)
+    img.paste(strip.resize((W, H)), (0, 0))
+    d = ImageDraw.Draw(img, "RGBA")
+    rnd = random.Random(99)
+    for k in range(46):  # faint stars upper sky
+        x, y = rnd.randint(0, W), rnd.randint(0, int(H * 0.34))
+        tw = 70 + int(110 * abs(math.sin(t * 2 + k)))
+        d.ellipse([x - 2, y - 2, x + 2, y + 2], fill=(255, 255, 255, tw))
+    # sun glow upper right
+    sx, sy = int(W * 0.82), int(H * 0.13)
+    for gr, ga in ((170, 36), (118, 58), (72, 86)):
+        d.ellipse([sx - gr, sy - gr, sx + gr, sy + gr], fill=(255, 226, 140, ga))
+    d.ellipse([sx - 44, sy - 44, sx + 44, sy + 44], fill=(255, 240, 180))
+    vp_x, vp_y = W // 2, int(H * 0.52)  # vanishing point on horizon
+    # distant mountains at horizon
+    for k, (mx, mw, mh, col) in enumerate([(60, 340, 120, (96, 140, 210, 170)),
+                                            (W - 80, 380, 150, (76, 120, 196, 190)),
+                                            (W // 2 - 160, 300, 84, (126, 170, 226, 150))]):
+        d.polygon([(mx - mw // 2, vp_y + 26), (mx, vp_y + 26 - mh), (mx + mw // 2, vp_y + 26)],
+                  fill=col)
+        d.polygon([(mx - 34, vp_y + 26 - mh + 40), (mx, vp_y + 26 - mh),
+                   (mx + 34, vp_y + 26 - mh + 40)], fill=(255, 255, 255, 210))
+    # cloud sea: layered fluffy clouds, nearer = bigger/faster (parallax)
+    for layer, (ybase, scale, spd, alpha) in enumerate([
+            (0.56, 0.55, 10, 190), (0.66, 0.85, 20, 225), (0.80, 1.3, 36, 248)]):
+        crnd = random.Random(500 + layer * 13)
+        for k in range(7):
+            bx = (crnd.randint(-180, W) + t * spd) % (W + 380) - 190
+            by = int(H * ybase) + crnd.randint(-26, 30)
+            s = scale * (0.85 + crnd.random() * 0.45)
+            for dx, dy, r in ((0, 0, 66), (62, 14, 50), (-64, 16, 48), (18, -30, 54),
+                              (-30, -18, 42)):
+                d.ellipse([bx + (dx - r) * s, by + (dy - r * 0.6) * s,
+                           bx + (dx + r) * s, by + (dy + r * 0.6) * s],
+                          fill=(255, 255, 255, alpha))
+            d.ellipse([bx - 70 * s, by + 18 * s, bx + 78 * s, by + 52 * s],
+                      fill=(196, 222, 250, int(alpha * 0.55)))  # cloud shadow base
+    # rail bridge deck receding to vanishing point
+    deck_y = H - 60
+    d.polygon([(W * 0.06, deck_y), (W * 0.94, deck_y), (vp_x + 16, vp_y), (vp_x - 16, vp_y)],
+              fill=(88, 64, 52, 255))
+    d.polygon([(W * 0.16, deck_y), (W * 0.84, deck_y), (vp_x + 9, vp_y), (vp_x - 9, vp_y)],
+              fill=(120, 88, 64, 255))
+    # rails converging
+    for fx in (0.30, 0.70):
+        d.line([(W * fx, deck_y), (vp_x + (fx - 0.5) * 22, vp_y)],
+               fill=(226, 232, 240), width=9)
+        d.line([(W * fx, deck_y), (vp_x + (fx - 0.5) * 22, vp_y)],
+               fill=(100, 116, 139), width=3)
+    # sleepers shrinking with perspective + bridge pillars
+    for k in range(16):
+        f = ((k / 16) + t * 0.34) % 1.0
+        y = vp_y + (deck_y - vp_y) * (f * f)
+        half = 12 + f * f * W * 0.34
+        d.line([(vp_x - half, y), (vp_x + half, y)], fill=(70, 48, 36), width=int(2 + f * 9))
+    for k in range(6):
+        f = 0.14 + k * 0.16
+        y = vp_y + (deck_y - vp_y) * (f * f)
+        half = 12 + f * f * W * 0.34
+        for px in (vp_x - half, vp_x + half):
+            d.line([(px, y), (px, y + 90 + f * 160)], fill=(71, 85, 105, 220),
+                   width=int(4 + f * 13))
+    # train travelling away: cars shrink toward horizon
+    prog = (t * 0.16) % 1.0
+    for car in range(5):
+        f = prog + car * 0.085
+        if f > 1.0:
+            continue
+        y = deck_y - (deck_y - vp_y) * (f * f)  # base of car
+        s = 1.25 * (1 - f) ** 1.6 + 0.10
+        cw, ch = 300 * s, 150 * s
+        cx = vp_x + math.sin(t * 2 + car) * 3 * s
+        col = [(220, 38, 38), (249, 115, 22), (14, 165, 233), (22, 163, 74),
+               (124, 58, 237)][car % 5]
+        # side face (depth) + front face
+        d.polygon([(cx + cw / 2, y - ch), (cx + cw / 2 + 34 * s, y - ch - 22 * s),
+                   (cx + cw / 2 + 34 * s, y - 22 * s), (cx + cw / 2, y)],
+                  fill=_mix(col, (10, 10, 40), 0.45) + (255,))
+        d.polygon([(cx - cw / 2, y - ch), (cx - cw / 2 + 34 * s, y - ch - 22 * s),
+                   (cx + cw / 2 + 34 * s, y - ch - 22 * s), (cx + cw / 2, y - ch)],
+                  fill=_mix(col, (255, 255, 255), 0.35) + (255,))
+        d.rounded_rectangle([cx - cw / 2, y - ch, cx + cw / 2, y], int(18 * s), fill=col)
+        # windows row
+        for wk in range(4):
+            wx = cx - cw / 2 + (22 + wk * 70) * s
+            d.rounded_rectangle([wx, y - ch + 26 * s, wx + 48 * s, y - ch + 76 * s],
+                                int(8 * s), fill=(254, 240, 138))
+        d.rectangle([cx - cw / 2, y - 30 * s, cx + cw / 2, y - 16 * s], fill=(255, 255, 255))
+        for wx in (-0.34, 0.34):
+            d.ellipse([cx + wx * cw - 17 * s, y - 15 * s, cx + wx * cw + 17 * s, y + 19 * s],
+                      fill=(15, 23, 42))
+    # foreground cloud puffs bottom corners (depth framing)
+    for bx, by, s in ((-40, H - 70, 1.5), (W + 30, H - 40, 1.7)):
+        for dx, dy, r in ((0, 0, 80), (76, 18, 60), (-72, 20, 56)):
+            d.ellipse([bx + (dx - r) * s, by + (dy - r * 0.6) * s,
+                       bx + (dx + r) * s, by + (dy + r * 0.6) * s],
+                      fill=(255, 255, 255, 252))
+    return img

@@ -490,13 +490,22 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
 
     from . import studio_core as _envcore
     _env_early = _envcore.env_for(line)
-    if _env_early == "city" and kind not in ("hook",):
+    if not _env_early and kind not in ("hook", "chart", "infographic", "news", "timeline", "ending"):
+        _env_early = ["city", "forest", "ocean", "mountain", "lab"][i % 5]  # har scene alag background
+    import re as _re
+    _journey = bool(_re.search(r"\b(train|journey|bridge|rail|travel|cloud|clouds|sky|flight|plane)\b", line.lower()))
+    if _journey and kind not in ("hook", "chart"):
+        _envcore.draw_perspective_journey(img, t, accent)
+        d = ImageDraw.Draw(img, "RGBA")
+    elif _env_early == "city" and kind not in ("hook",):
         _envcore.draw_city3d(img, t, ground=H - 300)
         d = ImageDraw.Draw(img, "RGBA")
     elif _env_early and kind not in ("hook",):
         _envcore.draw_environment(img, _env_early, t)
         d = ImageDraw.Draw(img, "RGBA")
-    if kind == "hook":
+    if _journey and kind not in ("hook", "chart"):
+        _kinetic(d, line, p, W // 2, 300, accent, 54)
+    elif kind == "hook":
         # stamp scale-in with overshoot + slight rotation
         sp = _ease(min(1.0, t / 0.55))
         scale = 0.3 + 0.85 * sp if t < 0.55 else 1.15 - 0.15 * _ease(min(1.0, (t - 0.55) / 0.3))
