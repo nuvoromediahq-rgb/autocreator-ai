@@ -569,6 +569,9 @@ def status():
         preview = json.loads(db.kv_get("documentary_preview") or "{}")
     except Exception:
         preview = {}
+    if preview.get("url") and not os.path.exists(
+            os.path.join(OUT, os.path.basename(preview["url"]))):
+        preview = {}  # redeploy par file wipe; toota player mat dikhao
     return {"enabled": db.get_setting("documentary_automation", "1") == "1",
             "slots_ist": ["09:00", "13:00", "17:00", "21:00"],
             "running": _running, "state": st.get("state", "idle"),
