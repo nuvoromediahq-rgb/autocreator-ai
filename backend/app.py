@@ -337,6 +337,14 @@ class DocumentaryIn(BaseModel):
 @app.get("/api/google-ai/status")
 def google_ai_status(): return google_ai.status()
 
+class ProviderKeysIn(BaseModel):
+    meta_video: str = ""; veo: str = ""; gemini: str = ""; gemini_omni: str = ""
+
+@app.post("/api/google-ai/keys")
+def google_ai_keys(k: ProviderKeysIn):
+    return {"ok": True, "keys": google_ai.save_keys(k.dict()),
+            "note": "Keys encrypted save ho gayi, wapas kabhi nahi dikhengi"}
+
 @app.get("/api/documentary/status")
 def documentary_status(): return documentary.status()
 

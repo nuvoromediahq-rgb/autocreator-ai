@@ -16,7 +16,7 @@ Honesty rules:
 import json
 import os
 
-from . import db, gemini
+from . import db, gemini, crypto_util
 
 
 def _usage():
@@ -38,6 +38,92 @@ def veo_authorized():
 def veo_available():
     """True only when paid use is explicitly authorized AND a key exists."""
     return veo_authorized() and veo_key_present()
+
+
+KEY_FIELDS = {"meta_video": "META_VIDEO_API_KEY", "veo": "VEO_API_KEY",
+              "gemini": "GEMINI_API_KEY", "gemini_omni": "GEMINI_OMNI_API_KEY"}
+
+
+def _stored_key(field):
+    try:
+        cfg = json.loads(db.kv_get("provider_keys") or "{}")
+        enc = cfg.get(field)
+        return crypto_util.decrypt(enc) if enc else None
+    except Exception:
+        return None
+
+
+def key_for(field):
+    return os.environ.get(KEY_FIELDS[field]) or _stored_key(field)
+
+
+def save_keys(data):
+    """Save provider keys Fernet-encrypted in kv. Never returned."""
+    try:
+        cfg = json.loads(db.kv_get("provider_keys") or "{}")
+    except Exception:
+        cfg = {}
+    for field in KEY_FIELDS:
+        val = (data or {}).get(field)
+        if val:
+            cfg[field] = crypto_util.encrypt(str(val).strip())
+    db.kv_set("provider_keys", json.dumps(cfg))
+    return keys_status()
+
+
+def keys_status():
+    return {f: {"env": bool(os.environ.get(env)),
+                "stored": bool(_stored_key(f)),
+                "configured": bool(key_for(f)),
+                "masked": "••••••••" if key_for(f) else None}
+            for f, env in KEY_FIELDS.items()}
+
+
+def _guarded(field, setting):
+    return db.get_setting(setting, "0") == "1" and bool(key_for(field))
+
+
+def providers_detail():
+    return {
+        "meta_muse_video": {
+            "configured": bool(key_for("meta_video")),
+            "available": _guarded("meta_video", "meta_video_enabled"),
+            "note": "META_VIDEO_API_KEY env ya secure settings se. Default band; "
+                    "meta_video_enabled=1 permission ke bina paid call nahi. "
+                    + ("Key hai." if key_for("meta_video") else "Key nahi hai - not connected.")},
+        "veo": {"configured": veo_key_present() or bool(key_for("veo")),
+                "available": veo_available() or _guarded("veo", "veo_enabled"),
+                "note": "Paid, guarded adapter; permission+key dono chahiye."},
+        "gemini_omni": {
+            "configured": bool(key_for("gemini_omni")),
+            "available": _guarded("gemini_omni", "gemini_omni_enabled"),
+            "note": "GEMINI_OMNI_API_KEY env/secure settings. Default band; "
+                    + ("key hai." if key_for("gemini_omni") else "key nahi hai - not connected.")},
+        "remotion_worker": {
+            "configured": bool(os.environ.get("RENDER_WORKER_URL", "").strip()),
+            "available": bool(os.environ.get("RENDER_WORKER_URL", "").strip()),
+            "note": "Remotion free Render par install nahi (RAM/license). "
+                    "Windows PC worker (repo worker/ folder, install.bat) chalakar "
+                    "RENDER_WORKER_URL set karo."},
+        "programmatic": {"configured": True, "available": True,
+                         "note": "PIL+FFmpeg local engine, free fallback hamesha."},
+    }
+
+
+async def guarded_generate(provider, prompt):
+    """All external video providers guarded: no key/permission = no call."""
+    conf = providers_detail().get(provider)
+    if not conf:
+        return {"ok": False, "error": "Unknown provider"}
+    if not conf["available"]:
+        return {"ok": False, "error": f"{provider} available nahi hai "
+                                      "(key/permission nahi) - paid call nahi hui, "
+                                      "programmatic fallback chalega"}
+    if provider == "veo":
+        return await veo_generate(prompt)
+    return {"ok": False, "error": f"{provider} adapter key ke saath configured hai "
+                                  "lekin endpoint integration pending hai - "
+                                  "fake success nahi, programmatic fallback chalega"}
 
 
 def status():
@@ -90,7 +176,23 @@ def status():
                      "Gemini free-tier/template, Veo band hai.",
         "subtitles_default": "off (English voice ke saath subtitle nahi - user rule)",
         "providers": provider_router(),
+        "providers_detail": providers_detail(),
+        "keys": keys_status(),
+        "logs": _logs(),
     }
+
+
+def _logs():
+    try:
+        return json.loads(db.kv_get("provider_logs") or "[]")[:20]
+    except Exception:
+        return []
+
+
+def log_provider(msg):
+    logs = _logs()
+    logs.insert(0, {"at": db.now(), "msg": str(msg)[:300]})
+    db.kv_set("provider_logs", json.dumps(logs[:50]))
 
 
 def provider_router():
@@ -106,6 +208,15 @@ def provider_router():
         "video_visuals": [
             {"name": "Veo (paid)", "available": veo_available(),
              "cost": "paid - sirf veo_enabled=1 + key par"},
+            {"name": "Meta Muse Video (guarded)",
+             "available": providers_detail()["meta_muse_video"]["available"],
+             "cost": "paid/key - default band"},
+            {"name": "Gemini Omni (guarded)",
+             "available": providers_detail()["gemini_omni"]["available"],
+             "cost": "key - default band"},
+            {"name": "Remotion PC worker",
+             "available": providers_detail()["remotion_worker"]["available"],
+             "cost": "apna PC, RENDER_WORKER_URL"},
             {"name": "Stock footage", "available": False,
              "cost": "koi stock API key configured nahi"},
             {"name": "Programmatic animation (PIL+FFmpeg)", "available": True,

@@ -750,12 +750,30 @@ async function render(prefill=""){
     <h2>🧭 Provider Router (fallback ke saath)</h2><div class="card">
       ${Object.entries((g.providers||{}).active||{}).map(([k,v])=>`<p style="margin:6px 0"><b>${esc(k)}</b> → ${esc(v)}</p>`).join("")}
       <p class="muted">Paid provider (Veo) bina explicit permission kabhi select nahi hota. Fail ho to agla free provider chalta hai.</p></div>
+    <h2>🔌 Providers</h2><div class="card">
+      ${Object.entries(g.providers_detail||{}).map(([k,v])=>`<p style="margin:6px 0"><b>${esc(k)}</b>
+        <span class="badge">${v.available?"Available":(v.configured?"Configured, band":"Not connected")}</span>
+        <span class="muted">${esc(v.note||"")}</span></p>`).join("")}</div>
+    <h2>🔐 Secure API Keys</h2><div class="card">
+      <p class="muted">Key yahan dalo, encrypted save hogi, wapas kabhi nahi dikhegi. Chat me kabhi mat bhejna.
+      Paid provider permission (veo_enabled waghera) ke bina kabhi call nahi hogi.</p>
+      ${[["meta_video","Meta Muse Video key"],["veo","Veo key"],["gemini","Gemini key"],["gemini_omni","Gemini Omni key"]]
+        .map(([f,l])=>`<label>${l} ${(g.keys||{})[f]?.configured?"✅ saved":""}</label>
+        <input type="password" id="key_${f}" placeholder="••••••••" autocomplete="off">`).join("")}
+      <button class="btn" id="saveKeys">🔐 Keys save karo</button><p id="keyMsg" class="muted"></p></div>
+    <h2>📜 Provider Logs</h2><div class="card">
+      ${(g.logs||[]).length?(g.logs||[]).map(l=>`<p class="muted" style="margin:4px 0">${esc((l.at||"").slice(0,16))} · ${esc(l.msg)}</p>`).join(""):'<p class="muted">Abhi koi provider log nahi.</p>'}</div>
     <h2>🧪 Preview</h2><div class="card">
       ${doc.preview?`<video controls playsinline style="width:100%;max-width:360px;border-radius:14px" poster="${esc(doc.preview.thumb||"")}" src="${esc(doc.preview.url)}"></video>
       <p class="muted">${esc(doc.preview.topic||"")}</p>
       <a class="btn" href="${esc(doc.preview.url)}" download>⬇ Download preview</a>`
       :`<p class="muted">Abhi preview nahi hai - Documentary Studio se test video banao.</p>`}
       ${doc.last_error?`<p class="muted">⚠ Last error: ${esc(doc.last_error)}</p>`:""}</div>`;
+    const sk=document.querySelector("#saveKeys");
+    if(sk)sk.onclick=async()=>{const body={};["meta_video","veo","gemini","gemini_omni"].forEach(f=>{
+      const el=document.querySelector("#key_"+f);if(el&&el.value)body[f]=el.value;});
+      const r=await api("/api/google-ai/keys",{method:"POST",body:JSON.stringify(body)}).catch(e=>({note:String(e)}));
+      document.querySelector("#keyMsg").textContent=r.note||"Save ho gayi";};
   }
   else if(current==="Usage Monitor"){
     const doc=await api("/api/documentary/status").catch(()=>({}));
