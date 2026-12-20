@@ -993,7 +993,7 @@ def _template_topic(topic_text, long_form):
             "Today, its effects are still unfolding around us.",
             f"And the full story of {t} is still being written.",
         ]
-    if long_form:
+    if (long_form if isinstance(long_form, int) else 26 if long_form else 7) > 8:
         extra = [
             "To understand it, we have to go back to the beginning.",
             "The first signs were small, and easy to dismiss.",
