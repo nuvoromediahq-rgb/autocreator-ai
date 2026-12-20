@@ -298,7 +298,7 @@ def _font_dev(size):
     return _font(size)
 
 
-def _subtitle(draw, text, size=27):
+def _subtitle(draw, text, size=27, progress=1.0):
     size = int(_setting_f("subtitle_size", size))
     font = _font_dev(size+2) if _is_devanagari(text) else _font(size, bold=False)
     lines = _wrap(draw, text, font, W - 150)[:2]
@@ -306,9 +306,17 @@ def _subtitle(draw, text, size=27):
     bh = lh * len(lines) + pad * 2
     y0 = (120 if db.get_setting('subtitle_position','bottom')=='top' else H - 70 - bh)
     draw.rounded_rectangle([45, y0, W - 45, y0 + bh], 22, fill=(15, 23, 60))
-    y = y0 + pad
+    # word-sync: spoken words yellow, upcoming white (progress = scene p)
+    total_words = max(1, len(text.split()))
+    spoken = int(total_words * min(1.0, progress / 0.92))
+    y = y0 + pad; wi = 0
     for ln in lines:
-        draw.text((W // 2, y), ln, font=font, fill=(255, 255, 255), anchor="ma")
+        widths = [draw.textlength(wd + " ", font=font) for wd in ln.split()]
+        x = W // 2 - sum(widths) / 2
+        for wd, wd_w in zip(ln.split(), widths):
+            draw.text((x, y), wd, font=font,
+                      fill=(250, 204, 21) if wi < spoken else (255, 255, 255))
+            x += wd_w; wi += 1
         y += lh
 
 
@@ -750,7 +758,7 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     subs = topic.get("subs") or []
     _sub = _ed.get("subtitle") or (subs[i] if i < len(subs) and subs[i] else line)
     if db.get_setting("subtitles_enabled", "1") != "0":
-        _subtitle(d, _sub, STYLES.get(style,STYLES["vox"])["caption"])
+        _subtitle(d, _sub, STYLES.get(style,STYLES["vox"])["caption"], progress=p)
     if _ed.get("overlay"):
         _kinetic(d, str(_ed["overlay"])[:60], min(1.0, t/0.6), W//2, 300, accent, 44)
     _tr = str(_ed.get("transition") or "")
@@ -1142,6 +1150,14 @@ def _set_status(**kw):
     return cur
 
 
+def _pipeline_status():
+    try:
+        from . import pipeline as _pl
+        return _pl.pipeline_status(_usage())
+    except Exception as e:
+        return {"error": str(e)[:160]}
+
+
 def status():
     try:
         st = json.loads(db.kv_get("documentary_status") or "{}")
@@ -1188,6 +1204,7 @@ def status():
               "visuals": "programmatic pseudo-3D PIL (globe/city3d/rig) + FFmpeg; Blender/Remotion need worker",
               "music_sfx": "synthesized, ducked under voice"},
             "capacity": studio_core.capacity(),
+            "pipeline": _pipeline_status(),
             "unique_metrics": studio_core.unique_metrics(),
             "tech_note": studio_core.TECH_NOTE,
             "render_worker": (os.environ.get("RENDER_WORKER_URL") or
