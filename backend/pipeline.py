@@ -11,6 +11,14 @@ import os
 from . import db
 
 
+def _veo():
+    try:
+        from . import google_ai
+        return google_ai.veo_available()
+    except Exception:
+        return False
+
+
 def _zero_token():
     return db.get_setting("zero_token_mode", "0") == "1"
 
@@ -39,6 +47,10 @@ def providers():
             {"name": "Keyword scene planner + storyboard", "available": True, "cost": "free"},
         ],
         "asset": [
+            {"name": "Veo (paid, guarded)", "available": _veo(),
+             "cost": "paid - sirf veo_enabled=1 + key par, warna kabhi call nahi"},
+            {"name": "Stock footage", "available": False,
+             "cost": "koi stock API key configured nahi"},
             {"name": "Programmatic PIL environments/rig/globe/city3d",
              "available": True, "cost": "free"},
             {"name": "Blender/Remotion/Motion Canvas", "available": worker,

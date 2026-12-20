@@ -1,5 +1,5 @@
-const CACHE = "autocreator-v8";
-const ASSETS = ["/", "/index.html", "/styles.css?v=8", "/app.js?v=8", "/manifest.json", "/icon-192.png", "/icon-512.png"];
+const CACHE = "autocreator-v10";
+const ASSETS = ["/", "/index.html", "/styles.css?v=10", "/app.js?v=10", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

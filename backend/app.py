@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core, telegram_archive, storage, backup, jobs
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core, telegram_archive, storage, backup, jobs, google_ai
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -333,6 +333,9 @@ async def autopilot_run(): return await autopilot.run_autopilot(force=True)
 class DocumentaryIn(BaseModel):
     mode: str = "publish"; topic: str = ""; duration: str = "short"
     voice: str = "aria"; hindi_subtitles: bool = True; style: str = "vox"
+
+@app.get("/api/google-ai/status")
+def google_ai_status(): return google_ai.status()
 
 @app.get("/api/documentary/status")
 def documentary_status(): return documentary.status()

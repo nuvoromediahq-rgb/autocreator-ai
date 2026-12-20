@@ -2,11 +2,11 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","AI Command Center","Motion Plan","Timeline Editor","Telegram Storage","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","AI Command Center","Motion Plan","Timeline Editor","Telegram Storage","Google AI Studio","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
 const NAV_LABELS={"Overview":"🏠 Dashboard","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
 "Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts",
 "Documentary Studio":"🎬 Create Documentary","Voice Studio":"🎙 Voice Studio","Video Editor":"✂️ Video Editor / Library","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
-"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Telegram Storage":"✈️ Telegram Storage","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
+"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Telegram Storage":"✈️ Telegram Storage","Automation Agent":"🤖 Automation Agent","Google AI Studio":"🌐 Google AI Video Studio","Usage Monitor":"💸 Usage Monitor"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -730,6 +730,32 @@ async function render(prefill=""){
     document.querySelectorAll(".tgRetry").forEach(b=>b.onclick=async()=>{
       const r=await api("/api/telegram/archive/"+b.dataset.id+"/retry",{method:"POST"});
       alert(r.ok?"✅ Archive ho gayi":"⚠ "+(r.error||"Fail"));render()});
+  }
+  else if(current==="Google AI Studio"){
+    const g=await api("/api/google-ai/status").catch(e=>({error:String(e)}));
+    const doc=await api("/api/documentary/status").catch(()=>({}));
+    const u=g.usage||{};
+    const card=(t,badge,note)=>`<div class="card"><h3>${t} <span class="badge">${esc(badge)}</span></h3><p class="muted">${esc(note||"")}</p></div>`;
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">🌐 Google AI Video Studio</h2>
+    <p class="muted">Asli status, fake connected nahi. Kharcha abhi <b>₹${g.estimated_cost_inr??0}</b> · ${esc(g.cost_note||"")}</p></div>
+    <div class="grid">
+      ${card("✨ Gemini",(g.gemini||{}).configured?("Configured · "+((g.gemini||{}).model||"")):"Not configured",(g.gemini||{}).note)}
+      ${card("🎥 Veo",(g.veo||{}).available?"Available (paid authorized)":"Band / unavailable",(g.veo||{}).note)}
+      ${card("🛠 Antigravity","Dev tool - connected nahi",(g.antigravity||{}).note)}
+      ${card("👑 Google AI Pro","Verify nahi ho sakta",(g.google_ai_pro||{}).note)}
+    </div>
+    <h2>📊 Quota / Usage</h2><div class="card">
+      <p>🎬 Aaj documentary: <b>${fmtN(u.count)}</b> · Total: <b>${fmtN(u.total)}</b></p>
+      <p class="muted">${esc(g.quota_note||"")}<br>Subtitle: ${esc(g.subtitles_default||"")}</p></div>
+    <h2>🧭 Provider Router (fallback ke saath)</h2><div class="card">
+      ${Object.entries((g.providers||{}).active||{}).map(([k,v])=>`<p style="margin:6px 0"><b>${esc(k)}</b> → ${esc(v)}</p>`).join("")}
+      <p class="muted">Paid provider (Veo) bina explicit permission kabhi select nahi hota. Fail ho to agla free provider chalta hai.</p></div>
+    <h2>🧪 Preview</h2><div class="card">
+      ${doc.preview?`<video controls playsinline style="width:100%;max-width:360px;border-radius:14px" poster="${esc(doc.preview.thumb||"")}" src="${esc(doc.preview.url)}"></video>
+      <p class="muted">${esc(doc.preview.topic||"")}</p>
+      <a class="btn" href="${esc(doc.preview.url)}" download>⬇ Download preview</a>`
+      :`<p class="muted">Abhi preview nahi hai - Documentary Studio se test video banao.</p>`}
+      ${doc.last_error?`<p class="muted">⚠ Last error: ${esc(doc.last_error)}</p>`:""}</div>`;
   }
   else if(current==="Usage Monitor"){
     const doc=await api("/api/documentary/status").catch(()=>({}));
