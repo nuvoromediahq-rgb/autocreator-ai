@@ -105,7 +105,7 @@ RIG_STATE_FOR = {"hook": "react", "map": "point", "chart": "explain",
 # ---------- layered environments fg/mg/bg with parallax ----------
 ENV_WORDS = [
     (("forest", "tree", "trees", "jungle", "wood"), "forest"),
-    (("city", "town", "street", "building", "colony", "village", "house"), "city"),
+    (("city", "town", "street", "streets", "building", "colony", "village", "house", "train", "trains", "bus", "buses", "car", "cars", "traffic"), "city"),
     (("ocean", "sea", "ship", "sail", "boat", "coast", "island", "wreck"), "ocean"),
     (("mountain", "snow", "tent", "hiker", "frozen", "winter", "peak"), "mountain"),
     (("lab", "machine", "computer", "engine", "factory", "signal", "radio", "device"), "lab"),
@@ -114,7 +114,7 @@ ENV_WORDS = [
 def env_for(line):
     low = (line or "").lower()
     for words, env in ENV_WORDS:
-        if any(w in low for w in words):
+        if any(re.search(r"\b" + re.escape(w) + r"\b", low) for w in words):
             return env
     return None
 
@@ -441,3 +441,240 @@ async def run_command(text, confirm=False):
     db.kv_set("command_center_history", json.dumps(hist[-50:]))
     result["history"] = hist[-10:]
     return result
+
+# ---------- rich sky / pseudo-3D (2026-12-20 quality fix) ----------
+def _mix(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+def draw_sky(img, t, top, bottom, seed=1):
+    """Multi-stop gradient sky + sun glow + moving clouds + stars.
+    Never flat single colour."""
+    from PIL import Image, ImageDraw, ImageFilter
+    W, H = img.width, img.height
+    mid = _mix(top, bottom, 0.45)
+    # warm horizon band
+    horizon = _mix(bottom, (255, 183, 77), 0.35)
+    strip = Image.new("RGB", (1, H))
+    for y in range(H):
+        f = y / H
+        if f < 0.45:
+            col = _mix(top, mid, f / 0.45)
+        elif f < 0.78:
+            col = _mix(mid, bottom, (f - 0.45) / 0.33)
+        else:
+            col = _mix(bottom, horizon, (f - 0.78) / 0.22)
+        strip.putpixel((0, y), col)
+    img.paste(strip.resize((W, H)), (0, 0))
+    d = ImageDraw.Draw(img, "RGBA")
+    rnd = random.Random(seed * 977 + 13)
+    # stars in upper sky, twinkling
+    for k in range(70):
+        x, y = rnd.randint(0, W), rnd.randint(0, int(H * 0.5))
+        tw = 90 + int(120 * abs(math.sin(t * 2.2 + k * 1.7)))
+        r = 2 if k % 5 else 3
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, tw))
+    # sun with layered glow, slow drift
+    sx = int(W * 0.78 + math.sin(t * 0.35) * 26)
+    sy = int(H * 0.17 + math.cos(t * 0.28) * 14)
+    for gr, ga in ((190, 34), (140, 52), (96, 78)):
+        d.ellipse([sx - gr, sy - gr, sx + gr, sy + gr], fill=(255, 214, 64, ga))
+    d.ellipse([sx - 56, sy - 56, sx + 56, sy + 56], fill=(255, 226, 120, 255))
+    d.ellipse([sx - 56, sy - 56, sx + 56, sy + 56], outline=(255, 255, 255, 220), width=5)
+    # moving clouds, two depth layers (parallax speeds)
+    for layer, (spd, alpha, scale) in enumerate([(16, 120, 0.75), (34, 205, 1.15)]):
+        crnd = random.Random(seed * 31 + layer * 7)
+        for k in range(5):
+            bx = (crnd.randint(-160, W) + t * spd) % (W + 340) - 170
+            by = crnd.randint(50, int(H * 0.42))
+            s = scale * (0.8 + crnd.random() * 0.5)
+            for dx, dy, r in ((0, 0, 52), (48, 10, 40), (-50, 12, 38), (14, -22, 42)):
+                d.ellipse([bx + (dx - r) * s, by + (dy - r * 0.62) * s,
+                           bx + (dx + r) * s, by + (dy + r * 0.62) * s],
+                          fill=(255, 255, 255, alpha))
+    return img
+
+def draw_globe(img, t, cx=None, cy=None, R=235, accent=(220, 38, 38)):
+    """Pseudo-3D rotating globe: sphere shading, moving lat/long lines,
+    continent blobs rotating, route arc with travelling dot."""
+    from PIL import ImageDraw
+    W, H = img.width, img.height
+    cx = cx or W // 2; cy = cy or int(H * 0.36)
+    d = ImageDraw.Draw(img, "RGBA")
+    # glow + shadow
+    for gr, ga in ((R + 46, 36), (R + 24, 58)):
+        d.ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=(103, 232, 249, ga))
+    d.ellipse([cx - R * 0.82, cy + R + 26, cx + R * 0.82, cy + R + 66],
+              fill=(10, 20, 60, 110))
+    # sphere body with radial-ish shading (offset highlight)
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(14, 116, 200))
+    for k in range(9, 0, -1):
+        f = k / 9
+        col = _mix((125, 211, 252), (14, 116, 200), 1 - f)
+        ox, oy = -R * 0.34 * f, -R * 0.36 * f
+        d.ellipse([cx - R * f + ox, cy - R * f + oy, cx + R * f + ox, cy + R * f + oy],
+                  fill=col + (86,))
+    # continents: blobs whose x rotates with longitude phase, clipped by sphere
+    phase = t * 0.55
+    blobs = [(0.0, -0.42, 0.34, 0.26), (0.9, 0.12, 0.26, 0.4), (2.1, -0.2, 0.4, 0.3),
+             (3.2, 0.34, 0.3, 0.24), (4.3, -0.5, 0.24, 0.2), (5.3, 0.05, 0.32, 0.34)]
+    for lon, lat, bw, bh in blobs:
+        a = lon + phase
+        xoff = math.sin(a)
+        if math.cos(a) < -0.15:
+            continue  # far side
+        bx = cx + xoff * R * 0.86
+        by = cy + lat * R
+        squash = 0.35 + 0.65 * abs(math.cos(a))
+        rw, rh = bw * R * squash, bh * R
+        d.ellipse([bx - rw, by - rh, bx + rw, by + rh], fill=(34, 197, 94, 235))
+        d.ellipse([bx - rw * 0.55, by - rh * 0.8, bx + rw * 0.6, by + rh * 0.45],
+                  fill=(74, 222, 128, 220))
+    # latitude lines
+    for lat in (-0.66, -0.33, 0.0, 0.33, 0.66):
+        ry = R * math.sqrt(max(0.05, 1 - lat * lat))
+        yy = cy + lat * R
+        d.arc([cx - ry, yy - ry * 0.30, cx + ry, yy + ry * 0.30], 0, 360,
+              fill=(255, 255, 255, 150), width=3)
+    # longitude lines rotating
+    for k in range(6):
+        a = phase + k * math.pi / 3
+        rx = abs(math.cos(a)) * R
+        if rx < 8:
+            continue
+        d.ellipse([cx - rx, cy - R, cx + rx, cy + R],
+                  outline=(255, 255, 255, 140), width=3)
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(224, 242, 254), width=6)
+    # specular highlight
+    d.ellipse([cx - R * 0.62, cy - R * 0.72, cx - R * 0.18, cy - R * 0.34],
+              fill=(255, 255, 255, 92))
+    # route arc + travelling plane dot
+    p0 = (cx - R * 0.72, cy + R * 0.28)
+    p1 = (cx + R * 0.66, cy - R * 0.44)
+    ctrl = (cx - R * 0.05, cy - R * 1.28)
+    pts = []
+    for s in range(41):
+        f = s / 40
+        x = (1 - f) ** 2 * p0[0] + 2 * (1 - f) * f * ctrl[0] + f * f * p1[0]
+        y = (1 - f) ** 2 * p0[1] + 2 * (1 - f) * f * ctrl[1] + f * f * p1[1]
+        pts.append((x, y))
+    prog = (t * 0.22) % 1.25
+    shown = pts[:max(2, int(min(1.0, prog) * 40))]
+    if len(shown) > 1:
+        d.line(shown, fill=accent + (255,), width=7)
+    for px, py in (p0, p1):
+        pulse = 13 + 6 * math.sin(t * 6)
+        d.ellipse([px - pulse, py - pulse, px + pulse, py + pulse],
+                  outline=accent + (200,), width=4)
+        d.ellipse([px - 11, py - 11, px + 11, py + 11], fill=accent,
+                  outline=(255, 255, 255), width=4)
+    if prog <= 1.0:
+        fx, fy = pts[int(prog * 39)]
+        d.polygon([(fx + 26, fy), (fx - 18, fy - 13), (fx - 8, fy), (fx - 18, fy + 13)],
+                  fill=(255, 255, 255), outline=(30, 27, 75))
+    return img
+
+def _vehicle(d, x, y, s, col, kind="car"):
+    """Side-view vehicle with wheels; s=scale."""
+    if kind == "bus":
+        d.rounded_rectangle([x, y - 62 * s, x + 168 * s, y], int(14 * s), fill=col)
+        for k in range(4):
+            d.rectangle([x + (14 + k * 40) * s, y - 52 * s, x + (42 + k * 40) * s, y - 28 * s],
+                        fill=(191, 219, 254))
+        wheels = (34, 132)
+    elif kind == "train":
+        d.rounded_rectangle([x, y - 70 * s, x + 210 * s, y], int(16 * s), fill=col)
+        d.polygon([(x + 210 * s, y - 70 * s), (x + 252 * s, y - 18 * s), (x + 210 * s, y)],
+                  fill=col)
+        for k in range(5):
+            d.rectangle([x + (16 + k * 40) * s, y - 58 * s, x + (44 + k * 40) * s, y - 34 * s],
+                        fill=(254, 240, 138))
+        wheels = (40, 110, 190)
+    else:  # car
+        d.rounded_rectangle([x, y - 34 * s, x + 128 * s, y], int(13 * s), fill=col)
+        d.polygon([(x + 26 * s, y - 34 * s), (x + 48 * s, y - 62 * s),
+                   (x + 92 * s, y - 62 * s), (x + 110 * s, y - 34 * s)], fill=col)
+        d.polygon([(x + 52 * s, y - 56 * s), (x + 66 * s, y - 56 * s),
+                   (x + 66 * s, y - 38 * s), (x + 40 * s, y - 38 * s)], fill=(191, 219, 254))
+        d.polygon([(x + 72 * s, y - 56 * s), (x + 90 * s, y - 56 * s),
+                   (x + 102 * s, y - 38 * s), (x + 72 * s, y - 38 * s)], fill=(191, 219, 254))
+        wheels = (30, 98)
+    for wx in wheels:
+        d.ellipse([x + (wx - 15) * s, y - 14 * s, x + (wx + 15) * s, y + 16 * s],
+                  fill=(15, 23, 42))
+        d.ellipse([x + (wx - 6) * s, y - 5 * s, x + (wx + 6) * s, y + 7 * s],
+                  fill=(203, 213, 225))
+
+def draw_city3d(img, t, ground=None):
+    """Pseudo-3D city: buildings with lit front + shaded side + roof,
+    perspective road, moving cars/bus/train, street lights."""
+    from PIL import ImageDraw
+    W, H = img.width, img.height
+    ground = ground or (H - 230)
+    d = ImageDraw.Draw(img, "RGBA")
+    # far skyline silhouette (slow parallax)
+    rnd = random.Random(42)
+    x = -((t * 7) % 150)
+    while x < W + 60:
+        bw, bh = rnd.randint(80, 140), rnd.randint(260, 560)
+        d.rectangle([x, ground - bh, x + bw, ground], fill=(67, 56, 150, 120))
+        x += bw + 22
+    # mid 3D buildings
+    rnd = random.Random(7)
+    cols = [(124, 58, 237), (14, 116, 144), (190, 24, 60), (217, 119, 6),
+            (2, 132, 199), (22, 163, 74)]
+    x = -40 - ((t * 16) % 190)
+    bi = 0
+    while x < W + 80:
+        bw, bh = rnd.randint(92, 132), rnd.randint(250, 520)
+        dep = 34  # depth offset for side face
+        col = cols[bi % len(cols)]; bi += 1
+        side = _mix(col, (10, 10, 40), 0.45)
+        roof = _mix(col, (255, 255, 255), 0.35)
+        top = ground - bh
+        # side face + roof (pseudo-3D)
+        d.polygon([(x + bw, top), (x + bw + dep, top - dep * 0.62),
+                   (x + bw + dep, ground - dep * 0.62), (x + bw, ground)], fill=side + (255,))
+        d.polygon([(x, top), (x + dep, top - dep * 0.62),
+                   (x + bw + dep, top - dep * 0.62), (x + bw, top)], fill=roof + (255,))
+        d.rectangle([x, top, x + bw, ground], fill=col + (255,))
+        # lit windows, some flicker
+        wrnd = random.Random(1000 + bi * 17)
+        for wy in range(top + 26, ground - 34, 46):
+            for wx in range(int(x) + 15, int(x) + bw - 20, 36):
+                lit = wrnd.random()
+                if lit > 0.3:
+                    flick = 200 + int(55 * math.sin(t * 3 + wx * 0.1 + wy))
+                    d.rectangle([wx, wy, wx + 19, wy + 24],
+                                fill=(255, 214, 64, max(120, flick)))
+                else:
+                    d.rectangle([wx, wy, wx + 19, wy + 24], fill=(30, 41, 82, 200))
+        x += bw + dep + 26
+    # perspective road
+    d.polygon([(0, ground), (W, ground), (W, H), (0, H)], fill=(41, 52, 74, 255))
+    d.polygon([(W * 0.30, ground), (W * 0.70, ground), (W * 1.05, H), (-W * 0.05, H)],
+              fill=(55, 68, 94, 255))
+    # moving lane dashes (perspective)
+    for k in range(7):
+        f = ((k / 7) + t * 0.55) % 1.0
+        y = ground + f * f * (H - ground)
+        wdt = 6 + f * 30
+        cxr = W // 2
+        d.polygon([(cxr - wdt / 2, y), (cxr + wdt / 2, y),
+                   (cxr + wdt * 0.8, y + 10 + f * 42), (cxr - wdt * 0.8, y + 10 + f * 42)],
+                  fill=(254, 240, 138, 235))
+    # vehicles: train far lane, bus + cars near lanes, opposite directions
+    tx = (t * 150) % (W + 560) - 300
+    _vehicle(d, tx, ground + 52, 0.62, (220, 38, 38), "train")
+    bx = W - ((t * 105) % (W + 420)) + 60
+    _vehicle(d, bx, ground + 128, 0.95, (249, 115, 22), "bus")
+    for k, (spd, lane, col) in enumerate([(190, 196, (14, 165, 233)),
+                                           (240, 252, (236, 72, 153))]):
+        cxv = ((t * spd + k * 430) % (W + 360)) - 180
+        _vehicle(d, cxv, ground + lane, 1.05 + k * 0.22, col, "car")
+    # street lights with glow
+    for k in range(4):
+        lx = 70 + k * (W - 140) // 3
+        d.line([(lx, ground + 6), (lx, ground - 118)], fill=(15, 23, 42), width=8)
+        d.ellipse([lx - 34, ground - 152, lx + 34, ground - 84], fill=(255, 214, 64, 70))
+        d.ellipse([lx - 13, ground - 131, lx + 13, ground - 105], fill=(255, 226, 120))
+    return img

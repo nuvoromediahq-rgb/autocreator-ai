@@ -358,12 +358,12 @@ def _cartoon_character(img, t, accent):
         if bp>0.7: d.text((cx+112,cy-112),"WOW!",font=_font(34),fill=(190,24,60))
 
 KEYWORD_KINDS = [
- (("map","route","island","ocean","sea","mountain","forest","city","village","place","land","journey","sailed","drifted","coast"), "map"),
- (("year","century","decade","timeline","ago","later","then","history","ancient"), "timeline"),
- (("number","percent","million","thousand","grew","rose","fell","data","record","feet","kilometre","degrees"), "chart"),
+ (("number","numbers","percent","million","millions","thousand","grew","rose","fell","data","record","feet","kilometre","degrees","journeys"), "chart"),
  (("newspaper","headline","reported","news","letter","log","book","manuscript","written","document","file"), "news"),
  (("why","mystery","unknown","nobody knows","silence","vanished","disappeared","strange"), "pulse"),
- (("people","crew","hikers","children","man ","woman","family","witness"), "panels"),
+ (("year","century","decade","timeline","ago","later","then","history","ancient"), "timeline"),
+ (("map","route","island","ocean","sea","mountain","forest","journey","sailed","drifted","coast","world","earth","globe"), "map"),
+ (("people","crew","hikers","children","man ","woman","family","witness","city","street","streets","train","bus","car","traffic"), "panels"),
 ]
 def scene_kind(topic, i, style="vox"):
     if i == 0: return "hook"
@@ -461,10 +461,11 @@ def _illustration(d, line, t, accent):
 def _scene_frame(topic, i, t, dur, base, style="vox"):
     """t = seconds into scene. Returns PIL image."""
     from PIL import Image, ImageDraw
-    img = base.copy()
+    top, bottom, accent, accent2 = PALETTES[i % len(PALETTES)]
+    from . import studio_core as _sky
+    img = _sky.draw_sky(base.copy(), t + i * 3.7, top, bottom, seed=i + 1)
     d = ImageDraw.Draw(img, "RGBA")
     p = min(1.0, t / dur)
-    top, bottom, accent, accent2 = PALETTES[i % len(PALETTES)]
     kind = scene_kind(topic, i, style)
     line = topic["lines"][i]
     rnd = random.Random(hash(topic["id"]) + i)
@@ -487,6 +488,14 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
         d.polygon([(x - off, H), (x - off + 34, H), (x - off + 76, H - 44), (x - off + 42, H - 44)],
                   fill=accent + (200,))
 
+    from . import studio_core as _envcore
+    _env_early = _envcore.env_for(line)
+    if _env_early == "city" and kind not in ("hook",):
+        _envcore.draw_city3d(img, t, ground=H - 300)
+        d = ImageDraw.Draw(img, "RGBA")
+    elif _env_early and kind not in ("hook",):
+        _envcore.draw_environment(img, _env_early, t)
+        d = ImageDraw.Draw(img, "RGBA")
     if kind == "hook":
         # stamp scale-in with overshoot + slight rotation
         sp = _ease(min(1.0, t / 0.55))
@@ -700,10 +709,13 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     # layered environment (fg/mg/bg parallax) when narration implies a place
     from . import studio_core as _core
     _env = _core.env_for(line)
-    if _env and kind not in ("hook",):
-        _core.draw_environment(img, _env, t)
+    _low = (line + " " + topic.get("title", "")).lower()
+    if kind == "map" or (kind == "hook" and any(w in _low for w in ("city", "world", "earth", "million"))):
+        _core.draw_globe(img, t, cy=445 if kind == "map" else 470,
+                         R=168 if kind == "map" else 150, accent=accent)
         d = ImageDraw.Draw(img, "RGBA")
-    if style in ("cartoon", "cinematic") or _env:
+    pass  # environment already drawn under scene content
+    if style in ("cartoon", "cinematic", "vox", "coded_3d", "stickman") or _env:
         _core.draw_rig(img, t, accent,
                        state=_core.RIG_STATE_FOR.get(kind, "talk"))
         d = ImageDraw.Draw(img, "RGBA")
@@ -740,6 +752,16 @@ def _scene_frame(topic, i, t, dur, base, style="vox"):
     elif _tr == "flash" and t < 0.3:
         from PIL import Image as _Im
         img = _Im.blend(_Im.new("RGB", (W, H), (255, 255, 255)), img, t/0.3)
+    elif i > 0 and t < 0.32:
+        # whip/crossfade in from previous palette sky
+        from PIL import Image as _Im, ImageDraw as _ID
+        _pt, _pb = PALETTES[(i - 1) % len(PALETTES)][:2]
+        _prev = studio_core.draw_sky(_Im.new("RGB", (W, H)), t + (i - 1) * 3.7, _pt, _pb, seed=i)
+        img = _Im.blend(_prev, img, _ease(t / 0.32))
+        _wd = _ID.Draw(img, "RGBA")
+        _streak = int((1 - t / 0.32) * 160)
+        for _sy in range(120, H - 120, 130):
+            _wd.line([(0, _sy), (_streak * 3, _sy)], fill=(255, 255, 255, 90), width=7)
     return img
 
 
@@ -1152,6 +1174,11 @@ def status():
               {"task":"Publish","service":"YouTube + Instagram official APIs","cost":"₹0"},
               {"task":"Muse subscription","service":"No official API - use nahi hoti","cost":"₹0"}],
             "stages": st.get("stages"), "identity": st.get("identity"),
+            "model_router": {
+              "script": "template+Wikipedia (Zero Token ON)" if zero_token() else ("Gemini" if os.environ.get("GEMINI_API_KEY") else "template"),
+              "voice": "edge-tts Aria expressive -> gTTS fallback",
+              "visuals": "programmatic pseudo-3D PIL (globe/city3d/rig) + FFmpeg; Blender/Remotion need worker",
+              "music_sfx": "synthesized, ducked under voice"},
             "capacity": studio_core.capacity(),
             "unique_metrics": studio_core.unique_metrics(),
             "tech_note": studio_core.TECH_NOTE,
