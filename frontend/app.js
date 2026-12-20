@@ -184,9 +184,9 @@ async function render(prefill=""){
     <h2>🧪 Testing Video</h2>
     <div class="card">
       ${doc.preview&&doc.preview.url?`
-      <video controls playsinline preload="metadata" poster="${esc(doc.preview.thumb||"")}"
+      <video controls playsinline preload="metadata" poster="${esc(doc.preview.thumb||"")}?v=${encodeURIComponent(doc.preview.at||"")}"
         style="width:100%;max-width:340px;aspect-ratio:9/16;border-radius:16px;display:block;margin:0 auto;background:#0f172a"
-        src="${esc(doc.preview.url)}"></video>
+        src="${esc(doc.preview.url)}?v=${encodeURIComponent(doc.preview.at||"")}"></video>
       <p style="text-align:center;margin:10px 0 2px"><b>${esc(doc.preview.topic||"")}</b></p>
       <p class="muted" style="text-align:center">Latest generated documentary — yahin play karke check karo</p>`
       :`<p class="muted">Abhi koi testing video nahi bani. Neeche wala button dabao,
@@ -330,10 +330,10 @@ async function render(prefill=""){
     Purani versions history me safe rehti hain. Automation band nahi hoti.</p></div>
     <div class="card">
       ${doc.preview&&doc.preview.url?`<video controls playsinline preload="metadata"
-        poster="${esc(doc.preview.thumb||"")}" src="${esc(doc.preview.url)}"
+        poster="${esc(doc.preview.thumb||"")}?v=${encodeURIComponent(doc.preview.at||"")}" src="${esc(doc.preview.url)}?v=${encodeURIComponent(doc.preview.at||"")}"
         style="width:100%;max-width:340px;aspect-ratio:9/16;border-radius:16px;display:block;margin:0 auto;background:#0f172a"></video>
         <p style="text-align:center"><b>${esc(doc.preview.topic||"")}</b></p>`
-        :`<p class="muted">Abhi preview nahi hai — pehle documentary banao.</p>`}
+        :`<p class="muted">${esc((doc.preview&&doc.preview.message)||"Abhi preview nahi hai — pehle documentary banao. History neeche hai.")}</p>`}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div><label>🎙 Voice</label><select id="edVoice">
           ${(doc.voices||[]).map(v=>`<option value="${esc(v.id)}" ${ss.default_voice===v.id?"selected":""}>${esc(v.name)} (${esc(v.accent)})</option>`).join("")}
@@ -764,7 +764,7 @@ async function render(prefill=""){
     <h2>📜 Provider Logs</h2><div class="card">
       ${(g.logs||[]).length?(g.logs||[]).map(l=>`<p class="muted" style="margin:4px 0">${esc((l.at||"").slice(0,16))} · ${esc(l.msg)}</p>`).join(""):'<p class="muted">Abhi koi provider log nahi.</p>'}</div>
     <h2>🧪 Preview</h2><div class="card">
-      ${doc.preview?`<video controls playsinline style="width:100%;max-width:360px;border-radius:14px" poster="${esc(doc.preview.thumb||"")}" src="${esc(doc.preview.url)}"></video>
+      ${doc.preview?`<video controls playsinline style="width:100%;max-width:360px;border-radius:14px" poster="${esc(doc.preview.thumb||"")}?v=${encodeURIComponent(doc.preview.at||"")}" src="${esc(doc.preview.url)}?v=${encodeURIComponent(doc.preview.at||"")}"></video>
       <p class="muted">${esc(doc.preview.topic||"")}</p>
       <a class="btn" href="${esc(doc.preview.url)}" download>⬇ Download preview</a>`
       :`<p class="muted">Abhi preview nahi hai - Documentary Studio se test video banao.</p>`}

@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-20", "title": "Testing Video preview gayab fix 🧪▶️",
+     "detail": "Preview ab stable preview_latest file me copy hoti hai aur sirf nayi video taiyaar hone par badalti hai - render ya server restart ke beech purani preview 404 nahi hogi. Player cache-bust ke saath fresh video dikhata hai; preview na ho to saaf message + history dikhti hai."},
     {"date": "2026-12-20", "title": "Quality audit fix: topic script + scene variety 🔍",
      "detail": "Teen test videos (city/brain/internet) ka audit: script generic template thi, isliye brain/internet/city ke liye asal topic wali lines jodi (neurons, ocean cables, rush hour) taaki visual narration se match kare. Scene kind ab lagatar repeat nahi hota. English voice ke saath subtitle band hi hai."},
     {"date": "2026-12-20", "title": "Google AI Video Studio 🌐🎥",

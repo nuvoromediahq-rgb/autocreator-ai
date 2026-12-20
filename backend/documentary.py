@@ -1216,9 +1216,18 @@ def status():
         preview = json.loads(db.kv_get("documentary_preview") or "{}")
     except Exception:
         preview = {}
-    if preview.get("url") and not os.path.exists(
+    # Stable preview file: render ke dauran purani preview chalti rahe.
+    _stable = os.path.join(OUT, "preview_latest.mp4")
+    if os.path.exists(_stable) and os.path.getsize(_stable) > 10000:
+        preview = dict(preview or {})
+        preview["url"] = "/output/preview_latest.mp4"
+        if os.path.exists(os.path.join(OUT, "preview_latest.jpg")):
+            preview["thumb"] = "/output/preview_latest.jpg"
+        preview.setdefault("topic", (st.get("last_result") or {}).get("topic", "Latest documentary"))
+    elif preview.get("url") and not os.path.exists(
             os.path.join(OUT, os.path.basename(preview["url"]))):
-        preview = {}  # redeploy par file wipe; toota player mat dikhao
+        preview = {"missing": True,
+                   "message": "Preview file server restart par ud gayi hai - nayi documentary bante hi yahi dikhegi. Neeche history me purani videos ki list hai."}
     return {"enabled": db.get_setting("documentary_automation", "1") == "1",
             "slots_ist": ["09:00", "13:00", "17:00", "21:00"],
             "running": _running, "state": st.get("state", "idle"),
@@ -1380,7 +1389,7 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
         vid = db.execute(
             "INSERT INTO videos(script_id,title,format,status,created_at,updated_at)"
             " VALUES(NULL,?,'short','rendering',?,?)", (topic["title"], db.now(), db.now()))
-        work = os.path.join(OUT, f"doc{vid}")
+        work = os.path.join(OUT, f"doc{vid}_{_job_id}")
         if _jobs.cancel_requested(_job_id):
             _jobs.update(_job_id, status="cancelled", stage="storyboard",
                          finished_at=db.now(),
@@ -1393,15 +1402,27 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
         res = await asyncio.to_thread(render, topic, work, voice_id, style, DURATIONS[duration]["landscape"])
         _core.record_render_time(__import__("time").time() - _t0)
         _stage("render")
-        final = os.path.join(OUT, f"video{vid}.mp4")
+        final = os.path.join(OUT, f"video{vid}_{_job_id}.mp4")
         os.replace(res["file"], final)
-        thumb = os.path.join(OUT, f"thumb{vid}.jpg")
+        thumb = os.path.join(OUT, f"thumb{vid}_{_job_id}.jpg")
         os.replace(res["thumb"], thumb)
+        # Stable preview: copy to temp then atomic swap only on success,
+        # taaki render/redeploy ke beech purani preview 404 na ho.
+        try:
+            import shutil as _sh
+            _tmp = os.path.join(OUT, "preview_latest.tmp.mp4")
+            _sh.copyfile(final, _tmp)
+            os.replace(_tmp, os.path.join(OUT, "preview_latest.mp4"))
+            _ttmp = os.path.join(OUT, "preview_latest.tmp.jpg")
+            _sh.copyfile(thumb, _ttmp)
+            os.replace(_ttmp, os.path.join(OUT, "preview_latest.jpg"))
+        except Exception as e:
+            db.log("warn", "documentary", f"preview_latest copy fail: {e}")
         db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,"
                    "duration_sec=?,updated_at=? WHERE id=?",
                    (final, thumb, res["duration"], db.now(), vid))
         db.kv_set("documentary_storyboard", json.dumps(storyboard(topic, res.get("scene_durs"), style)))
-        preview = {"url": f"/output/video{vid}.mp4", "thumb": f"/output/thumb{vid}.jpg",
+        preview = {"url": "/output/preview_latest.mp4", "thumb": "/output/preview_latest.jpg",
                    "topic": topic["title"], "at": db.now(),
                    "duration_sec": round(res["duration"], 1),
                    "voice_engine": res["voice_engine"]}
