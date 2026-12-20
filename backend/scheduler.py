@@ -9,6 +9,7 @@ async def loop():
     last_research_day = None
     last_comments = 0.0
     last_drive = 0.0
+    last_backup_retry = 0.0
     while True:
         try:
             if db.get_setting("automation_enabled", "1") == "1":
@@ -21,6 +22,10 @@ async def loop():
                 if time.time() - last_comments > 1800:
                     last_comments = time.time()
                     await run_comment_replies()
+                if time.time() - last_backup_retry > 1800:
+                    last_backup_retry = time.time()
+                    from .backup import retry_failed
+                    await retry_failed()  # failed Telegram/Drive backups
                 if time.time() - last_drive > 3600:
                     last_drive = time.time()
                     from .drive import process_next

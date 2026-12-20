@@ -196,6 +196,10 @@ STYLES = {
  "cartoon": {"label":"Cartoon Documentary","kinds":["hook","date","map","panels","news","pulse","timeline","panels"],"caption":34},
  "cinematic": {"label":"Cinematic Documentary","kinds":["hook","map","date","news","pulse","timeline","infographic","panels"],"caption":27},
  "educational": {"label":"Educational Documentary","kinds":["hook","chart","timeline","infographic","map","chart","timeline","infographic"],"caption":29},
+ "cartoon_history": {"label":"Cartoon History (PDF)","kinds":["hook","date","panels","news","pulse","timeline","panels","news"],"caption":30},
+ "stickman": {"label":"Stickman Explainer (PDF)","kinds":["hook","panels","chart","panels","infographic","panels","chart","pulse"],"caption":36},
+ "family_3d": {"label":"3D Family Moment (PDF approx)","kinds":["hook","panels","panels","pulse","panels","timeline","panels","pulse"],"caption":30},
+ "coded_3d": {"label":"Coded 3D Shorts (PDF approx)","kinds":["hook","infographic","map","chart","panels","timeline","infographic","pulse"],"caption":32},
 }
 DURATIONS = {"short":{"lines":7,"label":"Short ~40s vertical","landscape":False},
  "long":{"lines":26,"label":"Long ~3min vertical","landscape":False},
@@ -377,6 +381,20 @@ VISUAL_FOR = {"hook":"Stamp hook + kinetic title","date":"Date tiles + place lab
  "timeline":"Timeline with year markers","news":"Newspaper card fly-in",
  "infographic":"Big-number infographic","pulse":"Mystery pulse rings",
  "panels":"Numbered story panels","ending":"Sunrise ending + channel name"}
+STYLE_PROMPT = {
+ "cartoon_history":"2D cel-animated, bold uneven ink outlines, cross-hatched shading, dramatic light, consistent character from reference sheet, no text",
+ "stickman":"flat vector stickman, bright game-like environment, bold outlines, funny physical demo, consistent character, no text",
+ "family_3d":"premium stylised 3D animation, big expressive eyes, soft cinematic light, consistent characters, no text",
+ "coded_3d":"flat toon colours, dark ink outline, simple 3D shapes, pop-in objects, camera always moving, no text",
+ "vox":"clean explainer motion graphics, animated map/chart/infographic, kinetic type, no text",
+ "cartoon":"2D cartoon documentary, expressive character, historical environment, no text",
+ "cinematic":"cinematic environment, atmospheric light, depth and parallax, no text",
+ "educational":"educational diagram, animated chart and labels, clean colours, no text"}
+def _scene_prompts(topic, line, kind, style):
+    base = STYLE_PROMPT.get(style, STYLE_PROMPT["vox"])
+    img = f"{base}. Scene showing: {line} Setting: {topic.get('place','')}. Visual: {VISUAL_FOR.get(kind,kind)}."
+    vid = f"Animate the reference image: slow camera push-in, subject performs the action in '{line}', environment moves with parallax, smooth ease, end on a held pose. No text, no camera shake except tiny hit shake."
+    return img, vid
 def storyboard(topic, durs=None, style="vox"):
     out=[]
     for i,line in enumerate(topic["lines"]):
@@ -386,7 +404,9 @@ def storyboard(topic, durs=None, style="vox"):
           "on_screen_text":(topic.get("stamp") if kind=="hook" else topic.get("place","")),
           "sfx":SFX_FOR.get(kind,"whoosh"),"music":"soft documentary bed",
           "duration_sec":round(durs[i],1) if durs and i<len(durs) else 5.0,
-          "transition":"whoosh cut"})
+          "transition":"whoosh cut",
+          "image_prompt": _scene_prompts(topic,line,kind,style)[0],
+          "video_prompt": _scene_prompts(topic,line,kind,style)[1]})
     return {"topic":topic["title"],"style":style,"scenes":out}
 def _illustration(d, line, t, accent):
     """Meaningful drawn element matching narration keywords (not random)."""
@@ -1290,7 +1310,23 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             mode = "test"
             result["note"] = (note + " QC fail/duplicate - publish roka gaya, "
                               "sirf preview bana.").strip()
-            _core.ledger_add({**identity, "topic": topic["title"], "at": db.now(),
+            # Independent Telegram + Drive backups + guarded temp cleanup
+        try:
+            from . import backup as _bk, telegram_archive as _tg
+            _pub_ok = bool(result["published"]) and any(
+                x.get("result") == "published" for x in result["published"])
+            _bk_entry = await _bk.run_backups(identity["video_uuid"],
+                                              topic["title"], final, vid)
+            result["backups"] = {"telegram": _bk_entry["telegram"],
+                                 "drive": _bk_entry["drive"],
+                                 "local_retained": _bk_entry["local_retained"]}
+            _both = (_bk_entry["telegram"]["status"] == "Uploaded"
+                     and _bk_entry["drive"]["status"] == "Uploaded")
+            result["temp_cleanup"] = _tg.guarded_cleanup(
+                final, {"status": "archived" if _both else "pending"}, _pub_ok)
+        except Exception as e:
+            db.log("warn", "backup", f"Backup hook fail: {e}")
+        _core.ledger_add({**identity, "topic": topic["title"], "at": db.now(),
                               "published": False, "rejected": True, "qc": qc["passed"]})
         if mode == "publish":
             _stage("publish")
@@ -1315,6 +1351,19 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             except Exception as e:
                 result["thumbnail_upload"] = {"ok": False, "error": str(e)[:300]}
             _mark_slot_done()
+        # Telegram archive (if configured in website) + guarded temp cleanup
+        try:
+            from . import telegram_archive as _tg
+            _pub_ok = bool(result["published"]) and any(
+                x.get("result") == "published" for x in result["published"])
+            _tg_entry = await asyncio.to_thread(
+                _tg.archive_video, final, topic["title"], vid, identity["video_uuid"])
+            if _tg_entry:
+                result["telegram_archive"] = {k: _tg_entry.get(k) for k in
+                    ("status", "message_id", "file_id", "size_bytes", "log")}
+                result["temp_cleanup"] = _tg.guarded_cleanup(final, _tg_entry, _pub_ok)
+        except Exception as e:
+            db.log("warn", "telegram", f"Archive hook fail: {e}")
         _core.ledger_add({**identity, "topic": topic["title"], "at": db.now(),
                           "published": bool(result["published"]) and any(
                               x.get("result") == "published" for x in result["published"]),

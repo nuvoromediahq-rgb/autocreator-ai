@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core, telegram_archive, storage, backup
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -500,6 +500,54 @@ async def timeline_regen():
         voice=db.get_setting("documentary_voice","aria"),
         style=db.get_setting("documentary_style","vox")))
     return {"ok": True, "note": "Edited scenes se preview ban raha hai - Testing Video me dikhega"}
+
+class TelegramIn(BaseModel): token: str = ""; chat_id: str = ""
+
+@app.get("/api/telegram/status")
+def telegram_status(): return telegram_archive.status()
+
+@app.post("/api/telegram/config")
+def telegram_config(t: TelegramIn):
+    return telegram_archive.save_config(t.token, t.chat_id)
+
+@app.post("/api/telegram/disconnect")
+def telegram_disconnect(): return telegram_archive.disconnect()
+
+@app.post("/api/telegram/test")
+def telegram_test(): return telegram_archive.test_connection()
+
+@app.get("/api/telegram/archive")
+def telegram_list(): return telegram_archive.list_archive()
+
+@app.post("/api/telegram/archive/{entry_id}/delete")
+def telegram_delete(entry_id: str): return telegram_archive.delete_archived(entry_id)
+
+@app.post("/api/telegram/archive/{entry_id}/retry")
+def telegram_retry(entry_id: str): return telegram_archive.retry_archived(entry_id)
+
+class S3In(BaseModel):
+    endpoint: str = ""; bucket: str = ""; access_key: str = ""
+    secret_key: str = ""; region: str = "auto"
+
+@app.get("/api/storage/dashboard")
+def storage_dashboard(): return storage.dashboard(documentary.OUT)
+
+@app.post("/api/storage/s3")
+def storage_s3(t: S3In):
+    return storage.save_s3(t.endpoint, t.bucket, t.access_key, t.secret_key, t.region)
+
+@app.get("/api/telegram/archive/{entry_id}/restore")
+def telegram_restore(entry_id: str): return telegram_archive.restore_link(entry_id)
+
+@app.get("/api/backup/ledger")
+def backup_ledger(): return backup.list_backups()
+
+@app.post("/api/backup/retry")
+async def backup_retry(): return await backup.retry_failed()
+
+@app.get("/api/backup/{video_uuid}/restore-test")
+async def backup_restore_test(video_uuid: str):
+    return await backup.restore_test(video_uuid)
 
 @app.post("/api/comments/run")
 async def comments_run(): return await autopilot.run_comment_replies()

@@ -2,11 +2,11 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","AI Command Center","Motion Plan","Timeline Editor","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","AI Command Center","Motion Plan","Timeline Editor","Telegram Storage","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
 const NAV_LABELS={"Overview":"🏠 Dashboard","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
 "Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts",
 "Documentary Studio":"🎬 Create Documentary","Voice Studio":"🎙 Voice Studio","Video Editor":"✂️ Video Editor / Library","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
-"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
+"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Telegram Storage":"✈️ Telegram Storage","Automation Agent":"🤖 Automation Agent","Usage Monitor":"💸 Usage Monitor"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -611,6 +611,88 @@ async function render(prefill=""){
         $("#tlMsg").textContent="⏳ "+(r.note||"Preview ban raha hai")};
     };
     draw();
+  }
+
+  else if(current==="Telegram Storage"){
+    const [d,dash,bk]=await Promise.all([api("/api/telegram/archive").catch(()=>({status:{},items:[]})),
+      api("/api/storage/dashboard").catch(()=>({})),api("/api/backup/ledger").catch(()=>({items:[]}))]);
+    const st=d.status||{};
+    c.innerHTML=`<div class="hero"><h2 class="hero-title">✈️ Telegram Storage</h2>
+    <p class="muted">Har documentary render ke baad Telegram channel me archive hogi
+    (50MB tak, Bot API limit). Token yahi website me dalo — chat me kabhi mat bhejo.
+    Token encrypted save hota hai, wapas kabhi nahi dikhta.</p></div>
+    <div class="card"><p>Status: ${st.configured?"✅ <b>Connected</b> (token "+esc(st.token_masked||"")+")":"⚠ <b>Connected nahi hai</b>"}
+    ${st.chat_id?" · Chat ID: "+esc(st.chat_id):""}</p>
+    <label>🤖 Bot Token (BotFather se)</label>
+    <input id="tgToken" type="password" placeholder="${st.token_set?"Save hai — badalna ho to naya dalo":"123456:ABC-DEF..."}">
+    <label>📢 Channel / Chat ID (e.g. -1001234567890 ya @channelname)</label>
+    <input id="tgChat" value="${esc(st.chat_id||"")}" placeholder="-100...">
+    <p class="muted">Bot ko channel me <b>admin</b> banao, warna message nahi jayega.</p>
+    <button class="btn" id="tgSave">💾 Save karo</button>
+    <button class="btn ghost" id="tgTest">🔌 Test connection</button>
+    <button class="btn ghost" id="tgDisc">Disconnect</button>
+    <p id="tgMsg" class="muted"></p></div>
+    <h2>📊 Storage Dashboard</h2><div class="grid">
+      <div class="card"><div class="big">${dash.archived_count||0}</div><div class="muted">✅ Archived (${dash.archived_size_mb||0} MB)</div></div>
+      <div class="card"><div class="big">${dash.failed_count||0}</div><div class="muted">⚠ Failed</div></div>
+      <div class="card"><div class="big">${dash.temp_size_mb||0} MB</div><div class="muted">🗂 Temp files (${dash.temp_files||0})</div></div>
+      <div class="card"><div class="big">${(dash.disk||{}).free_gb??"—"} GB</div><div class="muted">💾 Server disk free</div></div></div>
+    <p class="muted">${esc(dash.note||"")}</p>
+    <div class="card"><b>☁ S3-compatible storage (50MB se badi file ke liye, optional)</b>
+      <p class="muted">Status: ${(dash.s3||{}).configured?"✅ Connected":"⚠ Set nahi hai"} ${(dash.s3||{}).bucket?"· bucket "+esc(dash.s3.bucket):""}</p>
+      <label>Endpoint</label><input id="s3Ep" value="${esc((dash.s3||{}).endpoint||"")}" placeholder="https://...">
+      <label>Bucket</label><input id="s3Bk" value="${esc((dash.s3||{}).bucket||"")}">
+      <label>Access Key</label><input id="s3Ak" type="password" placeholder="••••••••">
+      <label>Secret Key</label><input id="s3Sk" type="password" placeholder="••••••••">
+      <button class="btn" id="s3Save">💾 S3 save karo</button><p id="s3Msg" class="muted"></p></div>
+    <h2>🔐 Per-video Backup (Telegram + Drive alag-alag)</h2>
+    <div class="card"><button class="btn ghost" id="bkRetry" style="margin:0">🔁 Failed backups retry karo</button>
+    <p id="bkMsg" class="muted"></p></div>
+    ${(bk.items||[]).map(x=>`<div class="card"><b>${esc(x.title||"")}</b>
+      <p class="muted" style="margin:5px 0">✈️ Telegram: <b>${esc(x.telegram?.status||"")}</b> ${esc(x.telegram?.detail||"")}<br>
+      📁 Drive: <b>${esc(x.drive?.status||"")}</b> ${esc(x.drive?.detail||"")}<br>
+      ${x.local_retained?"🗂 Local copy rakhi hai (backup pura nahi)":"✅ Dono backup verified"}</p>
+      <button class="btn ghost bkRestore" data-id="${esc(x.video_uuid)}" style="margin:0">♻ Restore test</button></div>`).join("")
+      ||`<div class="card">Abhi koi backup record nahi — agli documentary se banege.</div>`}
+    <h2>🗂 Archived videos</h2>
+    ${(d.items||[]).map(x=>`<div class="card"><b>${esc(x.title||"")}</b>
+      <p class="muted" style="margin:5px 0">${x.status==="archived"?"✅ Archived":x.status==="deleted"?"🗑 Deleted":"⚠ "+esc(x.status)}
+      · ${x.size_bytes?Math.round(x.size_bytes/1048576*10)/10+" MB":""} · ${esc((x.at||"").slice(0,16).replace("T"," "))}
+      ${x.message_id?" · message #"+x.message_id:""}<br>${esc((x.log||[]).join(" · "))}</p>
+      ${x.status==="archived"?`<button class="btn ghost tgDel" data-id="${esc(x.id)}" style="margin:0">🗑 Telegram se delete karo</button>`:""}
+      ${x.status.startsWith("archived")?`<button class="btn ghost tgRestore" data-id="${esc(x.id)}" style="margin:0">♻ Restore link</button>`:""}
+      ${x.status==="failed"?`<button class="btn ghost tgRetry" data-id="${esc(x.id)}" style="margin:0">🔁 Retry archive</button>`:""}
+      </div>`).join("")||`<div class="card">Abhi koi video archive nahi hui. Token save karke agli documentary ka wait karo.</div>`}`;
+    $("#tgSave").onclick=async()=>{
+      const r=await api("/api/telegram/config",{method:"POST",body:JSON.stringify(
+        {token:$("#tgToken").value.trim(),chat_id:$("#tgChat").value.trim()})});
+      $("#tgMsg").textContent=r.configured?"✅ Save ho gaya. Ab Test connection dabao.":"⚠ Token aur Chat ID dono chahiye";
+      setTimeout(render,900)};
+    $("#tgTest").onclick=async()=>{$("#tgMsg").textContent="⏳ Test ho raha hai…";
+      const r=await api("/api/telegram/test",{method:"POST"}).catch(e=>({error:String(e)}));
+      $("#tgMsg").textContent=r.ok?`✅ Connected! Bot @${r.bot} · Channel: ${r.chat_title||""}`:("⚠ "+(r.error||"Fail"))};
+    $("#tgDisc").onclick=async()=>{if(confirm("Telegram disconnect karo? Archived videos channel me rahenge."))
+      {await api("/api/telegram/disconnect",{method:"POST"});render()}};
+    $("#s3Save").onclick=async()=>{const r=await api("/api/storage/s3",{method:"POST",
+      body:JSON.stringify({endpoint:$("#s3Ep").value.trim(),bucket:$("#s3Bk").value.trim(),
+      access_key:$("#s3Ak").value.trim(),secret_key:$("#s3Sk").value.trim()})});
+      $("#s3Msg").textContent=r.configured?"✅ S3 save ho gaya":"⚠ Saare fields chahiye";setTimeout(render,900)};
+    $("#bkRetry").onclick=async()=>{$("#bkMsg").textContent="⏳ Retry ho raha hai…";
+      const r=await api("/api/backup/retry",{method:"POST"});
+      $("#bkMsg").textContent="Result: "+JSON.stringify(r).slice(0,300);setTimeout(render,1200)};
+    document.querySelectorAll(".bkRestore").forEach(b=>b.onclick=async()=>{
+      const r=await api("/api/backup/"+b.dataset.id+"/restore-test");
+      alert(JSON.stringify(r,null,1).slice(0,700))});
+    document.querySelectorAll(".tgDel").forEach(b=>b.onclick=async()=>{
+      if(!confirm("Ye video Telegram channel se delete ho jayegi. Pakka?"))return;
+      const r=await api("/api/telegram/archive/"+b.dataset.id+"/delete",{method:"POST"});
+      alert(r.ok?"✅ Delete ho gayi":"⚠ "+(r.error||"Fail"));render()});
+    document.querySelectorAll(".tgRestore").forEach(b=>b.onclick=async()=>{
+      const r=await api("/api/telegram/archive/"+b.dataset.id+"/restore");
+      alert(r.ok?("Restore: "+r.url+"\n"+(r.note||"")):("⚠ "+(r.error||"Fail")))});
+    document.querySelectorAll(".tgRetry").forEach(b=>b.onclick=async()=>{
+      const r=await api("/api/telegram/archive/"+b.dataset.id+"/retry",{method:"POST"});
+      alert(r.ok?"✅ Archive ho gayi":"⚠ "+(r.error||"Fail"));render()});
   }
   else if(current==="Usage Monitor"){
     const doc=await api("/api/documentary/status").catch(()=>({}));
