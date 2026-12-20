@@ -378,10 +378,23 @@ def scene_kind(topic, i, style="vox"):
     if i == 0: return "hook"
     if i == len(topic["lines"]) - 1: return "ending"
     line = topic["lines"][i].lower()
-    for words, kind in KEYWORD_KINDS:
-        if any(w in line for w in words): return kind
-    kinds = STYLES.get(style, STYLES["vox"])["kinds"]
-    return kinds[i % len(kinds)]
+    kind = None
+    for words, k in KEYWORD_KINDS:
+        if any(w in line for w in words): kind = k; break
+    if kind is None:
+        kinds = STYLES.get(style, STYLES["vox"])["kinds"]
+        kind = kinds[i % len(kinds)]
+    # variety: never repeat previous scene kind (audit fix)
+    if i > 1:
+        prev_line = topic["lines"][i-1].lower()
+        prev = None
+        for words, k in KEYWORD_KINDS:
+            if any(w in prev_line for w in words): prev = k; break
+        if prev == kind:
+            kinds = STYLES.get(style, STYLES["vox"])["kinds"]
+            for cand in kinds:
+                if cand != kind and cand not in ("hook", "ending"): return cand
+    return kind
 SFX_FOR = {"hook":"impact","news":"paper","date":"camera","map":"whoosh",
            "chart":"whoosh","timeline":"whoosh","pulse":"impact",
            "infographic":"reveal","panels":"whoosh","ending":"reveal"}
@@ -935,16 +948,51 @@ def pick_topic():
 def _template_topic(topic_text, long_form):
     t = topic_text.strip().rstrip(".")
     title = (t[:1].upper() + t[1:])[:90]
-    lines = [
-        f"There is a story about {t} that almost nobody knows.",
-        "It begins in a place where everything looked completely normal.",
-        "But the numbers told a very different story.",
-        "Year by year, the pattern became impossible to ignore.",
-        "Experts argued about what it meant. The evidence kept growing.",
-        "Then came the turning point that changed everything.",
-        "Today, its effects are still unfolding around us.",
-        f"And the full story of {t} is still being written.",
-    ]
+    low = t.lower()
+    if "brain" in low:
+        lines = [
+            "Right now, eighty six billion neurons in your brain are firing.",
+            "Every signal travels like a train through a city of streets.",
+            "The numbers are staggering, millions of messages every second.",
+            "A map of the brain shows memory, vision and emotion in separate districts.",
+            "People think the brain is a computer, but it rewires itself daily.",
+            "Then a signal crosses a synapse, and a thought is born.",
+            "Today scientists chart this network year by year.",
+            "Your brain is the most complex map we have ever tried to draw.",
+        ]
+    elif "internet" in low:
+        lines = [
+            "Under the ocean, cables carry almost the entire internet.",
+            "A message crosses the world map in less than a blink.",
+            "Billions of people send data through these routes every day.",
+            "The numbers grew from a few computers to a planet wide network.",
+            "People see a screen, but the real journey is under the sea.",
+            "Then routers pass your message from city to city like trains.",
+            "Today a single cable cut can silence a whole country.",
+            "The internet is a map drawn on the floor of the ocean.",
+        ]
+    elif "city" in low:
+        lines = [
+            "Before sunrise, a city of millions is already moving.",
+            "Trains, buses and cars pour into the streets like rivers.",
+            "The numbers are huge, millions of journeys every single day.",
+            "A map of the routes shows the city breathing in and out.",
+            "People plan their lives around a train that must not be late.",
+            "Then rush hour hits, and every street fills at once.",
+            "Today smart signals time the traffic second by second.",
+            "A city moves because millions of strangers move together.",
+        ]
+    else:
+        lines = [
+            f"There is a story about {t} that almost nobody knows.",
+            "It begins in a place where everything looked completely normal.",
+            "But the numbers told a very different story.",
+            "Year by year, the pattern became impossible to ignore.",
+            "Experts argued about what it meant. The evidence kept growing.",
+            "Then came the turning point that changed everything.",
+            "Today, its effects are still unfolding around us.",
+            f"And the full story of {t} is still being written.",
+        ]
     if long_form:
         extra = [
             "To understand it, we have to go back to the beginning.",

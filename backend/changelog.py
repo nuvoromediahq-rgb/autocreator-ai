@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-20", "title": "Quality audit fix: topic script + scene variety 🔍",
+     "detail": "Teen test videos (city/brain/internet) ka audit: script generic template thi, isliye brain/internet/city ke liye asal topic wali lines jodi (neurons, ocean cables, rush hour) taaki visual narration se match kare. Scene kind ab lagatar repeat nahi hota. English voice ke saath subtitle band hi hai."},
     {"date": "2026-12-20", "title": "Google AI Video Studio 🌐🎥",
      "detail": "Naya Google AI Video Studio section: Gemini ka asli status (key hai ya nahi, model), Veo adapter taiyaar lekin PAID hai isliye default band - sirf veo_enabled=1 permission + key par chalega, bina permission kabhi paid call nahi. Antigravity desktop dev tool hai, website se connect nahi hota; Google AI Pro subscription server se verify nahi hoti aur API access apne aap nahi deti - dono sach likhe hain, fake connected status nahi. Provider router: Gemini/Wikipedia script, Veo/stock/programmatic visuals, edge-tts voice - fail par free fallback. Usage/quota aur kharcha ₹0 dikhta hai. English voice ke saath subtitle band hi rahega."},
     {"date": "2026-12-20", "title": "Natural background + chalta character 🌤️🚶",
