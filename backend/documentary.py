@@ -1174,13 +1174,22 @@ def _seo(topic):
     return title, desc, topic["tags"] + ",shorts,viral shorts,unsolved mystery"
 
 
-async def generate_and_publish(mode="publish", topic_text="", duration="short", voice="aria", hindi_subtitles=True, style="vox"):
+async def generate_and_publish(mode="publish", topic_text="", duration="short", voice="aria", hindi_subtitles=True, style="vox", parent_job_id=None):
     """mode='publish': render + upload YouTube+Instagram.
     mode='test': render only, save as website Testing Video preview."""
     global _running
     if _running:
         return {"ok": False, "error": "Documentary already ban rahi hai"}
     _running = True
+    from . import jobs as _jobs
+    _job = _jobs.create({"mode": mode, "topic_text": topic_text,
+                         "duration": duration, "voice": voice,
+                         "hindi_subtitles": hindi_subtitles, "style": style,
+                         "parent_id": parent_job_id})
+    _job_id = _job["id"]
+    _jobs.update(_job_id, status="running", stage="research",
+                 started_at=db.now())
+    _set_status(job_id=_job_id)
     # Optional external rendering worker (Blender/Remotion/Motion Canvas host):
     # set RENDER_WORKER_URL to delegate; unset = local PIL+FFmpeg engine.
     _worker = os.environ.get("RENDER_WORKER_URL", "").strip()
@@ -1195,6 +1204,9 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             with _rq.urlopen(_req, timeout=20) as _r:
                 _res = json.loads(_r.read().decode() or "{}")
             if _res.get("ok"):
+                _jobs.update(_job_id, status="done", stage="done",
+                             finished_at=db.now(),
+                             result={"delegated_to_worker": _worker})
                 _running = False
                 _set_status(state="delegated", last_result={"ok": True,
                             "worker": _worker, "result": _res})
@@ -1253,6 +1265,8 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
     _stages = {}
     def _stage(name):
         _stages[name] = db.now(); _set_status(stages=dict(_stages))
+        try: _jobs.update(_job_id, stage=name, topic=topic["title"])
+        except Exception: pass
     for _n in ("research", "script", "storyboard"):
         _stage(_n)
     identity = _core.content_identity(topic, style)
@@ -1267,6 +1281,13 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             "INSERT INTO videos(script_id,title,format,status,created_at,updated_at)"
             " VALUES(NULL,?,'short','rendering',?,?)", (topic["title"], db.now(), db.now()))
         work = os.path.join(OUT, f"doc{vid}")
+        if _jobs.cancel_requested(_job_id):
+            _jobs.update(_job_id, status="cancelled", stage="storyboard",
+                         finished_at=db.now(),
+                         error="User ne cancel kiya (render se pehle)")
+            _set_status(state="cancelled", topic=topic["title"])
+            return {"ok": False, "cancelled": True, "job_id": _job_id,
+                    "topic": topic["title"]}
         _stage("animation"); _stage("voice")
         _t0 = __import__("time").time()
         res = await asyncio.to_thread(render, topic, work, voice_id, style, DURATIONS[duration]["landscape"])
@@ -1310,8 +1331,14 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             mode = "test"
             result["note"] = (note + " QC fail/duplicate - publish roka gaya, "
                               "sirf preview bana.").strip()
+        if _jobs.cancel_requested(_job_id):
+            mode = "test"
+            result["note"] = (result.get("note","") +
+                " Cancel manga gaya tha - preview bana, publish/backup nahi hua.").strip()
+            result["cancelled"] = True
             # Independent Telegram + Drive backups + guarded temp cleanup
         try:
+            if result.get("cancelled"): raise RuntimeError("cancelled - backup skip")
             from . import backup as _bk, telegram_archive as _tg
             _pub_ok = bool(result["published"]) and any(
                 x.get("result") == "published" for x in result["published"])
@@ -1353,6 +1380,7 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
             _mark_slot_done()
         # Telegram archive (if configured in website) + guarded temp cleanup
         try:
+            if result.get("cancelled"): raise RuntimeError("cancelled - archive skip")
             from . import telegram_archive as _tg
             _pub_ok = bool(result["published"]) and any(
                 x.get("result") == "published" for x in result["published"])
@@ -1372,11 +1400,22 @@ async def generate_and_publish(mode="publish", topic_text="", duration="short", 
                       "thumb": preview["thumb"], "url": preview["url"],
                       "duration_sec": preview["duration_sec"],
                       "published": result["published"], "note": note})
-        _set_status(state="done", last_result=result)
+        result["job_id"] = _job_id
+        _jobs.update(_job_id,
+                     status="cancelled" if result.get("cancelled") else "done",
+                     stage="done", finished_at=db.now(),
+                     result={"video_id": vid, "topic": topic["title"],
+                             "published": result["published"],
+                             "qc_passed": qc["passed"]})
+        _set_status(state="cancelled" if result.get("cancelled") else "done",
+                    last_result=result)
         db.log("info", "documentary",
                f"Done '{topic['title']}' mode={mode} published={result['published']}")
         return result
     except Exception as e:
+        try: _jobs.update(_job_id, status="failed", finished_at=db.now(),
+                          error=str(e)[:500])
+        except Exception: pass
         _set_status(state="failed", last_error=str(e)[:500])
         db.log("error", "documentary", f"Failed '{topic['title']}': {e}")
         return {"ok": False, "error": str(e)[:500], "topic": topic["title"]}

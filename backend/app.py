@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core, telegram_archive, storage, backup
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary, studio, studio_core, telegram_archive, storage, backup, jobs
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -377,6 +377,45 @@ async def documentary_run(d: DocumentaryIn = DocumentaryIn()):
     return {"ok": True, "started": True, "mode": mode,
             "message": "Documentary server par ban rahi hai. Status yahin dikhega."}
 
+
+@app.get("/api/jobs")
+def jobs_list():
+    return {"jobs": jobs.list_jobs(),
+            "worker": jobs.worker_health(documentary.status()["running"],
+                                         documentary.status().get("topic"))}
+
+@app.get("/api/jobs/{job_id}")
+def job_get(job_id: str):
+    j = jobs.get(job_id)
+    if not j: raise HTTPException(404, "Job nahi mila")
+    return j
+
+@app.post("/api/jobs/{job_id}/cancel")
+def job_cancel(job_id: str):
+    r = jobs.cancel(job_id)
+    if not r["ok"]: raise HTTPException(400, r["error"])
+    return r
+
+@app.post("/api/jobs/{job_id}/retry")
+async def job_retry(job_id: str):
+    j = jobs.get(job_id)
+    if not j: raise HTTPException(404, "Job nahi mila")
+    if documentary.status()["running"]:
+        raise HTTPException(409, "Ek documentary already ban rahi hai")
+    prm = j.get("params") or {}
+    asyncio.create_task(documentary.generate_and_publish(
+        prm.get("mode", "test"), topic_text=prm.get("topic_text", ""),
+        duration=prm.get("duration", "short"), voice=prm.get("voice", "aria"),
+        hindi_subtitles=prm.get("hindi_subtitles", True),
+        style=prm.get("style", "vox"), parent_job_id=job_id))
+    return {"ok": True, "retry_of": job_id,
+            "note": "Naya job banega, purana record history me rahega. "
+                    "Duplicate publish QC/hash check se rukega."}
+
+@app.get("/api/worker/health")
+def worker_health():
+    st = documentary.status()
+    return jobs.worker_health(st["running"], st.get("topic"))
 
 @app.get("/api/documentary/srt")
 def documentary_srt():

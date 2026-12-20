@@ -50,6 +50,37 @@ function ytPanel(y){
     <p class="muted">Note: private videos par views lagbhag nahi aate. Google verification ke baad public hongi to asal ranking dikhegi.</p>`;
 }
 
+
+function jobPanel(data){
+  const jobs=(data&&data.jobs)||[], w=(data&&data.worker)||{};
+  const rows=jobs.slice(0,10).map(j=>`<div style="margin:9px 0">
+    <b>${esc(j.topic||j.params?.topic_text||"Auto topic")}</b>
+    <span class="badge">${esc(j.status)}</span> <span class="badge">${esc(j.stage)}</span>
+    <span class="muted">job ${esc(j.id)} · ${esc((j.created_at||"").slice(0,16).replace("T"," "))}</span>
+    <div style="background:rgba(127,127,127,.25);border-radius:99px;height:9px;margin:5px 0">
+      <div style="width:${Math.min(100,j.progress||0)}%;height:9px;border-radius:99px;background:linear-gradient(90deg,#8b5cf6,#ec4899)"></div></div>
+    <span class="muted">${j.progress||0}%${j.error?" · ⚠ "+esc(j.error):""}${j.cancel_requested?" · cancel manga gaya":""}</span>
+    <div style="display:flex;gap:7px;margin-top:5px;flex-wrap:wrap">
+    ${j.status==="running"?`<button class="btn ghost jobCancel" data-id="${esc(j.id)}" style="margin:0">⏹ Cancel</button>`:""}
+    ${["failed","cancelled","done"].includes(j.status)?`<button class="btn ghost jobRetry" data-id="${esc(j.id)}" style="margin:0">🔁 Retry / dobara banao</button>`:""}
+    </div></div>`).join("");
+  return `<h2>🧵 Render Jobs</h2><div class="card">
+    <p class="muted">Worker: ${esc(w.engine||"")} · FFmpeg ${w.ffmpeg?"✅":"❌"} · CPU ${w.cpu_cores??"—"}
+    · RAM ${w.ram_mb?w.ram_mb+" MB":"—"} · disk free ${w.disk_free_mb??"—"} MB
+    · abhi ${w.running?"⏳ chal raha hai":"idle"} · ek saath 1 render (free server)</p>
+    ${rows||'<p class="muted">Abhi koi render job nahi. Documentary banao, job yahan progress ke saath dikhega.</p>'}
+    <p id="jobMsg" class="muted"></p></div>`;
+}
+function bindJobs(){
+  document.querySelectorAll(".jobCancel").forEach(b=>b.onclick=async()=>{
+    b.disabled=true;const r=await api("/api/jobs/"+b.dataset.id+"/cancel",{method:"POST"}).catch(e=>({note:String(e)}));
+    const m=document.querySelector("#jobMsg");if(m)m.textContent=r.note||"Cancel flag lag gaya";});
+  document.querySelectorAll(".jobRetry").forEach(b=>b.onclick=async()=>{
+    b.disabled=true;const r=await api("/api/jobs/"+b.dataset.id+"/retry",{method:"POST"}).catch(e=>({note:String(e)}));
+    const m=document.querySelector("#jobMsg");if(m)m.textContent=r.note||"Retry shuru";
+    setTimeout(render,1500);});
+}
+
 async function render(prefill=""){
   $("#pageTitle").textContent=current;
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.s===current));
@@ -58,10 +89,10 @@ async function render(prefill=""){
   const c=$("#content"); c.innerHTML=`<div class="card">Loading…</div>`;
   try{
   if(current==="Overview"){
-    const [d,st,pub,doc,dash]=await Promise.all([api("/api/overview"),
+    const [d,st,pub,doc,dash,jobData]=await Promise.all([api("/api/overview"),
       api("/api/autopilot/status").catch(()=>({})),
       api("/api/published").catch(()=>[]),
-      api("/api/documentary/status").catch(()=>({})),api("/api/documentary/dashboard").catch(()=>({}))]);
+      api("/api/documentary/status").catch(()=>({})),api("/api/documentary/dashboard").catch(()=>({})),api("/api/jobs").catch(()=>({jobs:[]}))]);
     const docOn=doc.enabled===true;
     const nowIST=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
     const slots=((doc.slots_ist&&doc.slots_ist.length)?doc.slots_ist:(st.times_ist||[])).slice().sort();
@@ -170,6 +201,7 @@ async function render(prefill=""){
         doc.last_result&&doc.last_result.published&&doc.last_result.published.length?
         "✅ Last upload: "+doc.last_result.published.map(x=>esc(x.url||x.result||"")).join(" · "):""}</p>
     </div>
+    ${jobPanel(jobData)}
     <h2>🔗 Accounts</h2>
     <div class="grid">
       <div class="card"><h3>▶️ YouTube</h3><p><span class="pulse-dot ${yt.status==="connected"?"on":"off"}"></span>
@@ -229,6 +261,7 @@ async function render(prefill=""){
     const sg=$("#studioGen"),sp=$("#studioPub");
     if(sg)sg.onclick=()=>docRun("test",sg);
     if(sp)sp.onclick=()=>docRun("publish",sp);
+    bindJobs();
     if(doc.running){const poll=setInterval(async()=>{
       const s=await api("/api/documentary/status").catch(()=>null);
       if(s&&!s.running){clearInterval(poll);if(current==="Overview")render()}},8000)}
@@ -444,6 +477,7 @@ async function render(prefill=""){
   }
   else if(current==="Automation Agent"){
     const a=await api("/api/documentary/agent").catch(e=>({error:String(e)}));
+    const jobData=await api("/api/jobs").catch(()=>({jobs:[]}));
     if(a.error){c.innerHTML=`<div class="card">⚠ ${esc(a.error)}</div>`}
     else{const d=a.documentary||{}, st=a.settings||{};
     const chk=(id,label,on)=>`<label style="display:flex;gap:8px;align-items:center">
@@ -465,6 +499,7 @@ async function render(prefill=""){
       <p class="muted">📊 Aaj bani: ${(d.usage||{}).today||0} · total ${(d.usage||{}).total||0} ·
       State: ${esc(d.state||"idle")} ${d.topic?"· "+esc(d.topic):""}</p></div>
     <div class="card"><h3>🧩 Sections grouping</h3><p class="muted">${esc(a.grouping_note||"")}</p></div>
+    ${jobPanel(jobData)}
     <h2>📋 Task history</h2>
     ${(a.task_history||[]).length?`<div class="card">${a.task_history.map(l=>
       `<p class="muted">[${esc((l.created_at||"").slice(0,16).replace("T"," "))}] <b>${esc(l.task)}</b> (${esc(l.level)}): ${esc(l.message)}</p>`).join("")}</div>`
@@ -483,6 +518,7 @@ async function render(prefill=""){
       await set("documentary_daily_limit",String(Math.max(1,+$("#agLimit").value||4)));
       await set("youtube_privacy",$("#agPriv").value);
       $("#agMsg").textContent="✅ Save ho gaya.";setTimeout(render,700)};
+    bindJobs();
     $("#agRetry").onclick=async()=>{$("#agRetryMsg").textContent="⏳ Retry ho raha hai…";
       const r=await api("/api/publish/run-queue",{method:"POST"});
       $("#agRetryMsg").textContent="Result: "+JSON.stringify(r).slice(0,300)};
@@ -531,6 +567,7 @@ async function render(prefill=""){
       <p>Ek short render average: <b>${cp.avg_render_sec_per_short??"—"} sec</b> (${cp.render_samples||0} samples)
       · 24x7 theoretical: <b>${cp.theoretical_videos_per_day_24x7??"—"}/day</b></p>
       <p>Practical abhi: ${esc(cp.practical_now||"")}</p>
+      <p class="muted">🎯 500/day target: ${esc(cp.target_500_per_day||"")}</p>
       <p class="muted">🎯 1000/day target: ${esc(cp.target_1000_per_day||"")}</p>
       <p>Unique generated: <b>${um.unique_generated||0}</b> · unique published: <b>${um.unique_published||0}</b>
       · duplicate/QC rejected: <b>${um.rejected_duplicate_qc||0}</b> · cost/video: ${esc(cp.cost_per_video||"₹0")}</p>
@@ -783,6 +820,7 @@ async function render(prefill=""){
       Database: ${esc(r.persistence||st.persistence||"—")}</p>
       <p class="muted">Queue: ${(r.queue_by_status||[]).map(x=>`${esc(x.status)} ${fmtN(x.c)}`).join(" · ")||"khaali"}</p>
     </div>
+    ${jobPanel(jobData)}
     <h2>🔗 Accounts</h2>
     <div class="grid">
       ${["youtube","instagram","drive"].map(p=>{const a=acct(p);return `<div class="card">

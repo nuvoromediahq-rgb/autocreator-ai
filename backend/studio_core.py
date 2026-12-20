@@ -278,6 +278,13 @@ def capacity():
               f"~{max(1, round(1000 / max(per_day,1)))} aise worker servers (ya GPU render farm) + "
               "object storage + paid hosting chahiye. YouTube/Instagram upload quota bhi "
               "roz ki limit rakhta hai - 1000 uploads/day ek account par platform allow nahi karega."),
+            "target_500_per_day": ("Is free server par mumkin nahi. 500 unique/day ke liye "
+              f"~{max(1, round(500 / max(per_day,1)))} aise worker servers (ya GPU render farm) + "
+              "object storage + paid hosting chahiye. Ek short render average "
+              f"{avg} sec hai, isliye ek server 24x7 bhi ~{per_day}/day hi dega, "
+              "aur free server sota bhi hai. Practical abhi 4 slots/day hai. "
+              "Windows PC ko local worker bana kar RENDER_WORKER_URL se jodne par "
+              "capacity us PC ki speed par badhegi, bina paid cloud ke."),
             "cost_per_video": "₹0 (free server + edge-tts)"}
 
 def record_render_time(sec):
