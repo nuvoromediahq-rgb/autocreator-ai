@@ -24,3 +24,11 @@ Videos appear in the website Testing Studio only, never in chat.
   Zero Token Mode keeps generation on free server tools.
 - Paid services: none activated. Google Cloud Video Intelligence
   (Video Ware optional feature) was not enabled.
+
+## Alternatives + AGPL boundary
+Compared Remotion (custom licence, free up to 3-person for-profits),
+Motion Canvas (MIT), OpenShot/Shotcut+MLT (GPL/LGPL desktop), and
+ffmpeg.wasm (MIT wrapper, GPL core). None installed. AGPL/GPL editor
+code must not be merged into this website; if used at all, it runs as a
+separate worker service behind an HTTP boundary with its own source
+disclosure. See EDITOR_INTEGRATION_REPORT.md.

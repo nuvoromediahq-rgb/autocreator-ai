@@ -36,7 +36,7 @@ def _save(jobs):
 def create(params, topic=""):
     job = {"id": uuid.uuid4().hex[:12], "kind": "documentary_render",
            "status": "queued", "stage": "queued", "progress": 0,
-           "topic": topic, "params": params, "attempts": 1,
+           "topic": topic, "params": params, "attempts": params.pop("_attempts", 1) if isinstance(params, dict) else 1,
            "parent_id": params.pop("parent_id", None) if isinstance(params, dict) else None,
            "cancel_requested": False, "error": None, "result": None,
            "created_at": db.now(), "updated_at": db.now(),
@@ -113,3 +113,30 @@ def worker_health(running=False, topic=None):
                                 "alag worker (Windows PC / bada server) jod sakte ho"),
             "note": "Free Render: server idle par sota hai, disk ephemeral hai. "
                     "Job records Mongo me safe rehte hain, preview file redeploy par ud sakti hai."}
+
+
+def recover_pending(max_attempts=2):
+    """Restart recovery: jobs left 'running'/'queued' by a previous
+    process (deploy/restart killed the render) are returned for one
+    automatic retry; beyond max_attempts they are marked failed.
+    Returns list of params dicts to re-run (with parent_id)."""
+    jobs = _load(); retry = []; changed = False
+    for j in jobs:
+        if j["status"] in ("running", "queued"):
+            if j.get("cancel_requested"):
+                j.update(status="cancelled", error="Restart par cancel flag mila")
+            elif j.get("attempts", 1) < max_attempts:
+                j.update(status="failed",
+                         error="Server restart/deploy se render ruka - auto retry")
+                prm = dict(j.get("params") or {})
+                prm["parent_id"] = j["id"]
+                prm["_attempts"] = j.get("attempts", 1) + 1
+                retry.append(prm)
+            else:
+                j.update(status="failed",
+                         error="Server restart se ruka, retry limit khatam")
+            j["finished_at"] = db.now(); j["updated_at"] = db.now()
+            changed = True
+    if changed:
+        _save(jobs)
+    return retry

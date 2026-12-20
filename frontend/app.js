@@ -171,7 +171,7 @@ async function render(prefill=""){
         ⏰ Schedule: roz ${slots.map(esc).join(" · ")} IST auto documentary ·
         ▶️ YouTube ${esc(yt.status||"")} · 📸 Instagram ${esc(ig.status||"")}<br>
         ℹ️ ${esc(doc.claude_note||"")}</p>
-      ${(doc.history&&doc.history.length)?`<h3>🗂 Video History</h3>
+      ${(doc.history&&doc.history.length)?`<h3>🗂 Version History (purani versions safe)</h3>
       <div style="display:flex;flex-direction:column;gap:9px">${doc.history.slice(0,8).map(h=>`
         <div style="display:flex;gap:11px;align-items:center">
           ${h.thumb?`<img src="${esc(h.thumb)}" style="width:52px;border-radius:9px;flex-shrink:0">`:""}

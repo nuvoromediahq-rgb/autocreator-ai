@@ -10,6 +10,22 @@ async def loop():
     last_comments = 0.0
     last_drive = 0.0
     last_backup_retry = 0.0
+    # Restart recovery: pichle process ke adhoore render jobs retry karo
+    try:
+        from . import jobs as _jobs
+        for _prm in _jobs.recover_pending():
+            from .documentary import generate_and_publish as _gen
+            db.log("warn", "jobs", f"Restart recovery retry: {_prm}")
+            asyncio.create_task(_gen(
+                _prm.get("mode", "test"), topic_text=_prm.get("topic_text", ""),
+                duration=_prm.get("duration", "short"),
+                voice=_prm.get("voice", "aria"),
+                hindi_subtitles=_prm.get("hindi_subtitles", True),
+                style=_prm.get("style", "vox"),
+                parent_job_id=_prm.get("parent_id")))
+            break  # ek hi retry, single concurrency
+    except Exception as e:
+        db.log("error", "jobs", f"Recovery fail: {e}")
     while True:
         try:
             if db.get_setting("automation_enabled", "1") == "1":

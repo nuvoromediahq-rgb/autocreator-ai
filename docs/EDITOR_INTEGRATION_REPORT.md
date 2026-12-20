@@ -61,3 +61,30 @@ Run Video Ware separately on the user's Windows PC or a paid VPS via its
 Docker image, as an external editing/render worker; connect through
 RENDER_WORKER_URL. Then AGPL source-disclosure applies to that service.
 Do not install it on the free Render service.
+
+## Alternatives compared (license / architecture)
+| Tool | License | Architecture | Fit here |
+|---|---|---|---|
+| Video Ware | AGPL-3.0-only | Next.js editor + NestJS/BullMQ worker + PocketBase + Redis, FFmpeg | Heavy second stack; AGPL network-service source disclosure. Separate service only. |
+| Remotion | Custom Remotion License (free for individuals / for-profits up to 3 employees / non-profits; paid company licence above) | React components rendered frame-by-frame via headless Chrome + FFmpeg; Node/Lambda | Great for code shorts (animated-shorts kit uses it) but Node+Chrome render is heavy for free Render; best on Windows PC worker. Licence must be rechecked if team/company grows. |
+| Motion Canvas | MIT | TypeScript code animation + browser preview editor, FFmpeg export | Permissive licence, good motion-graphics; still a Node/browser render pipeline, better as worker than in FastAPI app. |
+| OpenShot / Shotcut (MLT) | OpenShot GPL-3.0 (libopenshot LGPL-3.0); Shotcut GPL-3.0; MLT LGPL-2.1 | Desktop timeline editors on MLT framework + FFmpeg | Desktop apps, not a web service; embedding GPL editor code into the site is a copyleft problem. Useful on user's PC for manual finishing, not integrated. |
+| ffmpeg.wasm | MIT wrapper, GPL-2.0+ core | FFmpeg compiled to WebAssembly in the browser | Runs on visitor's phone/browser: slow, memory-heavy, SharedArrayBuffer constraints; GPL core trap. Not used. |
+| Current engine | Own code + FFmpeg (LGPL/GPL parts as system binary) | Python PIL code animation piped to FFmpeg, in-app job queue | Fits free hosting, zero licence risk, already integrated with voice/subtitles/SEO/backup/publish. |
+
+## AGPL boundary (decision)
+Do NOT integrate AGPL code (Video Ware or similar) into this website:
+combining it would risk forcing AGPL source disclosure over the combined
+network service and entangle existing code. Recommended boundary if ever
+needed: run it as a SEPARATE worker service (own repo/deployment, e.g.
+user's Windows PC or a VPS), communicate only via HTTP job API
+(RENDER_WORKER_URL), keep its source available per AGPL, and keep this
+website's code independent. Same boundary applies to GPL editors.
+
+## Backup / rollback
+Every change is a GitHub commit on nuvoromediahq-rgb/autocreator-ai
+(public repo). Rollback = redeploy a previous commit (Render deploy of
+that SHA / revert commit). Accounts/settings/job records live in
+MongoDB, not in code, so rollback does not lose connections. Preview
+files are ephemeral and regenerate. Recent commits include render-jobs
+(f52893f) and this recovery/alternatives update.
