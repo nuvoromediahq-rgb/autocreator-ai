@@ -11,7 +11,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog
+from . import db, research, script_gen, video as video_mod, oauth, publish, seo, autopilot, assistant, drive, gemini, changelog, documentary
 from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -329,6 +329,20 @@ def autopilot_status(): return autopilot.status()
 
 @app.post("/api/autopilot/run")
 async def autopilot_run(): return await autopilot.run_autopilot(force=True)
+
+class DocumentaryIn(BaseModel): mode: str = "publish"
+
+@app.get("/api/documentary/status")
+def documentary_status(): return documentary.status()
+
+@app.post("/api/documentary/run")
+async def documentary_run(d: DocumentaryIn = DocumentaryIn()):
+    mode = "test" if d.mode == "test" else "publish"
+    if documentary.status()["running"]:
+        return {"ok": False, "error": "Documentary already ban rahi hai, thoda wait karo"}
+    asyncio.create_task(documentary.generate_and_publish(mode))
+    return {"ok": True, "started": True, "mode": mode,
+            "message": "Documentary server par ban rahi hai. Status yahin dikhega."}
 
 @app.post("/api/comments/run")
 async def comments_run(): return await autopilot.run_comment_replies()

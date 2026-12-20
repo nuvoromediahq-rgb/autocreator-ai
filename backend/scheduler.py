@@ -15,7 +15,9 @@ async def loop():
                 from .publish import run_queue
                 await run_queue()
                 from .autopilot import run_autopilot, run_comment_replies
-                await run_autopilot()
+                await run_autopilot()  # old text-card autopilot; stays off unless enabled
+                from .documentary import maybe_run_slot
+                await maybe_run_slot()  # colorful documentary slots 09/13/17/21 IST
                 if time.time() - last_comments > 1800:
                     last_comments = time.time()
                     await run_comment_replies()

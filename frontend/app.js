@@ -56,9 +56,11 @@ async function render(prefill=""){
   const c=$("#content"); c.innerHTML=`<div class="card">Loading…</div>`;
   try{
   if(current==="Overview"){
-    const [d,st,pub]=await Promise.all([api("/api/overview"),
+    const [d,st,pub,doc]=await Promise.all([api("/api/overview"),
       api("/api/autopilot/status").catch(()=>({})),
-      api("/api/published").catch(()=>[])]);
+      api("/api/published").catch(()=>[]),
+      api("/api/documentary/status").catch(()=>({}))]);
+    const docOn=doc.enabled!==false;
     const nowIST=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
     const slots=(st.times_ist||[]).slice().sort();
     const mins=nowIST.getHours()*60+nowIST.getMinutes();
@@ -69,11 +71,12 @@ async function render(prefill=""){
     const latest=(pub||[]).slice(0,6);
     c.innerHTML=`
     <div class="hero">
-      <div class="hero-badge"><span class="pulse-dot ${st.enabled?"on":"off"}"></span>
-        Documentary Automation ${st.enabled?"ON":"OFF"}</div>
+      <div class="hero-badge"><span class="pulse-dot ${docOn?"on":"off"}"></span>
+        Documentary Automation ${docOn?"ON":"OFF"}</div>
       <h2 class="hero-title">🎬 The Blueprint Files</h2>
-      <p class="muted">Roz documentary research, motion-graphics video, SEO aur
-      YouTube + Instagram upload — sab automatic. Tum bas dashboard dekho.</p>
+      <p class="muted">🌈 Rang-biranga motion-graphics animation, ladki ki engaging
+      voice, background song + sound effects. Documentary yahi website banati hai
+      aur YouTube + Instagram upload karti hai — roz 9, 1, 5, 9 baje IST.</p>
       <div class="hero-stats">
         <div><div class="big count" data-n="${st.videos_per_day||0}">0</div><div class="muted">videos / din</div></div>
         <div><div class="big">${esc(nextLabel)}</div><div class="muted">agla upload</div></div>
@@ -89,10 +92,30 @@ async function render(prefill=""){
       <div class="card"><h3>📸 Instagram</h3><p><span class="pulse-dot ${ig.status==="connected"?"on":"off"}"></span>
         <b>${esc(ig.account_name||"Not connected")}</b> · ${esc(ig.status||"")}</p></div>
     </div>
+    <h2>🧪 Testing Video</h2>
+    <div class="card">
+      ${doc.preview&&doc.preview.url?`
+      <video controls playsinline preload="metadata" poster="${esc(doc.preview.thumb||"")}"
+        style="width:100%;max-width:340px;aspect-ratio:9/16;border-radius:16px;display:block;margin:0 auto;background:#0f172a"
+        src="${esc(doc.preview.url)}"></video>
+      <p style="text-align:center;margin:10px 0 2px"><b>${esc(doc.preview.topic||"")}</b></p>
+      <p class="muted" style="text-align:center">Latest generated documentary — yahin play karke check karo</p>`
+      :`<p class="muted">Abhi koi testing video nahi bani. Neeche wala button dabao,
+        video yahi website me banegi aur yahin play hogi.</p>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px">
+        <button class="btn" id="docTest">🧪 Testing video banao</button>
+        <button class="btn" id="docUpload">🚀 Documentary banao + Upload karo</button>
+      </div>
+      <p id="docMsg" class="muted" style="text-align:center">${doc.running?
+        "⏳ Documentary ban rahi hai… ("+esc(doc.topic||"")+")":
+        doc.state==="failed"?"⚠ Last fail: "+esc(doc.last_error||""):
+        doc.last_result&&doc.last_result.published&&doc.last_result.published.length?
+        "✅ Last upload: "+doc.last_result.published.map(x=>esc(x.url||x.result||"")).join(" · "):""}</p>
+    </div>
     <h2>🎛️ Quick control</h2>
     <div class="card">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="qToggle">${st.enabled?"⏸ Automation band karo":"▶ Automation chalu karo"}</button>
+        <button class="btn" id="qToggle">${docOn?"⏸ Documentary automation band karo":"▶ Documentary automation chalu karo"}</button>
         <button class="btn ghost" onclick="current='Muse Admin';render()">🛠 Admin Control</button>
         <button class="btn ghost" onclick="current='AI Assistant';render()">🤖 Chatbot se bolo</button>
       </div><p id="qMsg" class="muted"></p>
@@ -111,9 +134,26 @@ async function render(prefill=""){
     const qt=$("#qToggle");
     if(qt)qt.onclick=async()=>{qt.disabled=true;
       await api("/api/settings",{method:"POST",body:JSON.stringify(
-        {key:"autopilot_enabled",value:st.enabled?"0":"1"})});
-      $("#qMsg").textContent=st.enabled?"⏸ Automation band ho gayi.":"▶ Automation chalu ho gayi!";
+        {key:"documentary_automation",value:docOn?"0":"1"})});
+      $("#qMsg").textContent=docOn?"⏸ Documentary automation band ho gayi.":"▶ Documentary automation chalu ho gayi!";
       setTimeout(render,700)};
+    const docRun=async(mode,btn)=>{btn.disabled=true;
+      $("#docMsg").textContent="⏳ Documentary server par ban rahi hai… 2-4 minute lag sakte hain, page yahin rakho.";
+      try{const r=await api("/api/documentary/run",{method:"POST",
+        body:JSON.stringify({mode})});
+        if(r.error){$("#docMsg").textContent="⚠ "+r.error;btn.disabled=false;return}
+      }catch(e){$("#docMsg").textContent="⚠ "+e.message;btn.disabled=false;return}
+      const poll=setInterval(async()=>{
+        const s=await api("/api/documentary/status").catch(()=>null);
+        if(!s)return;
+        if(s.running){$("#docMsg").textContent="⏳ Ban rahi hai… "+(s.topic||"");return}
+        clearInterval(poll);render()},6000)};
+    const dt=$("#docTest"),du=$("#docUpload");
+    if(dt)dt.onclick=()=>docRun("test",dt);
+    if(du)du.onclick=()=>docRun("publish",du);
+    if(doc.running){const poll=setInterval(async()=>{
+      const s=await api("/api/documentary/status").catch(()=>null);
+      if(s&&!s.running){clearInterval(poll);if(current==="Overview")render()}},8000)}
     api("/api/analytics/youtube").then(y=>{const el=$("#ytPerf");if(el)el.innerHTML=ytPanel(y)})
       .catch(e=>{const el=$("#ytPerf");if(el)el.innerHTML=`<div class="card">⚠ ${esc(e.message)}</div>`})}
   else if(current==="Overall Report"){
