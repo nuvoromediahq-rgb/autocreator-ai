@@ -330,7 +330,9 @@ def autopilot_status(): return autopilot.status()
 @app.post("/api/autopilot/run")
 async def autopilot_run(): return await autopilot.run_autopilot(force=True)
 
-class DocumentaryIn(BaseModel): mode: str = "publish"
+class DocumentaryIn(BaseModel):
+    mode: str = "publish"; topic: str = ""; duration: str = "short"
+    voice: str = "aria"; hindi_subtitles: bool = True
 
 @app.get("/api/documentary/status")
 def documentary_status(): return documentary.status()
@@ -340,7 +342,10 @@ async def documentary_run(d: DocumentaryIn = DocumentaryIn()):
     mode = "test" if d.mode == "test" else "publish"
     if documentary.status()["running"]:
         return {"ok": False, "error": "Documentary already ban rahi hai, thoda wait karo"}
-    asyncio.create_task(documentary.generate_and_publish(mode))
+    asyncio.create_task(documentary.generate_and_publish(
+        mode, topic_text=d.topic[:200],
+        duration="long" if d.duration == "long" else "short",
+        voice=d.voice, hindi_subtitles=d.hindi_subtitles))
     return {"ok": True, "started": True, "mode": mode,
             "message": "Documentary server par ban rahi hai. Status yahin dikhega."}
 

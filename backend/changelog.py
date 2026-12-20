@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-20", "title": "Documentary Studio 🎬 Topic dalo, documentary banao",
+     "detail": "Home par naya Documentary Studio: apna topic likho, duration (Short 40s / Long 3min), voice (Aria/Jenny/Sonia/Andrew) aur Hindi subtitles chuno — server khud VOX-style colorful animation (map route, timeline, bar chart, infographic) ke saath documentary banata hai, English voice-over + Hindi subtitles, preview Testing Video me, chaaho to direct YouTube + Instagram publish. Script/Hindi ke liye Gemini key (env me pehle se hai) use hoti hai; na ho to template script + English subtitles, status me sach likha aata hai. Usage counter + video history bhi Studio me hai. Sach: Muse subscription ka official API nahi hai, isliye website use use nahi kar sakti — system free server rendering use karta hai, Muse token kharch nahi hota. Facebook nahi chalega, sirf YouTube + Instagram."},
     {"date": "2026-12-20", "title": "Testing Video upar + sahi ON badge 🧪✅",
      "detail": "Home par Testing Video section ab hero card ke theek neeche hai — scroll kiye bina dikhega, preview ho to player, na ho to button. Documentary Automation badge ab asli documentary status se ON/OFF dikhata hai. Purana cached version bhi khud update ho jayega."},
     {"date": "2026-12-20", "title": "Colorful Documentary Automation + Testing Video 🎬🌈",

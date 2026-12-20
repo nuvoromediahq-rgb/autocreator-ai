@@ -85,6 +85,47 @@ async function render(prefill=""){
       <p class="muted">⏰ Slots IST: ${slots.map(esc).join(" · ")||"—"} ·
       🌐 ${st.language==="en"?"English":"Hindi"} · 🔓 YouTube ${esc(st.youtube_privacy||"")}</p>
     </div>
+
+    <h2>🎬 Documentary Studio</h2>
+    <div class="card">
+      <p class="muted">Topic likho — research, script, colorful VOX-style animation
+      (map, timeline, chart, infographic), English voice-over aur Hindi subtitles
+      server khud banayega. Preview neeche Testing Video me dikhega.</p>
+      <label>📌 Enter Topic (khaali chhodo to auto mystery topic)</label>
+      <input id="studioTopic" placeholder="e.g. How the Panama Canal was built">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>⏱ Duration</label>
+          <select id="studioDur"><option value="short">Short ~40s</option>
+          <option value="long">Long ~3 min</option></select></div>
+        <div><label>🎙 Voice</label>
+          <select id="studioVoice"><option value="aria">Aria (female)</option>
+          <option value="jenny">Jenny (female)</option>
+          <option value="sonia">Sonia (female, UK)</option>
+          <option value="andrew">Andrew (male)</option></select></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" id="studioHindi" checked style="width:auto;margin:0">
+        🇮🇳 Hindi subtitles (English voice-over ke saath)</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn" id="studioGen">🎬 Generate Documentary (preview)</button>
+        <button class="btn" id="studioPub">🚀 Generate + Publish</button>
+      </div>
+      <p id="studioMsg" class="muted"></p>
+      <p class="muted">📊 Generation usage: aaj <b>${(doc.usage||{}).today||0}</b> ·
+        total <b>${(doc.usage||{}).total||0}</b> · Cost: free (server + edge-tts)${doc.gemini_configured?" · Gemini script/Hindi ON":" · Gemini key nahi — template script"}<br>
+        ⏰ Schedule: roz ${slots.map(esc).join(" · ")} IST auto documentary ·
+        ▶️ YouTube ${esc(yt.status||"")} · 📸 Instagram ${esc(ig.status||"")}<br>
+        ℹ️ ${esc(doc.claude_note||"")}</p>
+      ${(doc.history&&doc.history.length)?`<h3>🗂 Video History</h3>
+      <div style="display:flex;flex-direction:column;gap:9px">${doc.history.slice(0,8).map(h=>`
+        <div style="display:flex;gap:11px;align-items:center">
+          ${h.thumb?`<img src="${esc(h.thumb)}" style="width:52px;border-radius:9px;flex-shrink:0">`:""}
+          <div style="min-width:0"><b>${esc(h.topic||"")}</b>
+          <p class="muted" style="margin:2px 0">${esc((h.at||"").slice(0,16).replace("T"," "))} ·
+          ${esc(h.mode||"")} · ${Math.round(h.duration_sec||0)}s
+          ${(h.published||[]).map(x=>x.url?`· <a href="${esc(x.url)}" target="_blank">link ↗</a>`:"").join("")}
+          ${h.note?`<br>${esc(h.note)}`:""}</p></div></div>`).join("")}</div>`:""}
+    </div>
     <h2>🧪 Testing Video</h2>
     <div class="card">
       ${doc.preview&&doc.preview.url?`
@@ -139,8 +180,14 @@ async function render(prefill=""){
       setTimeout(render,700)};
     const docRun=async(mode,btn)=>{btn.disabled=true;
       $("#docMsg").textContent="⏳ Documentary server par ban rahi hai… 2-4 minute lag sakte hain, page yahin rakho.";
+      const payload={mode,
+        topic:($("#studioTopic")||{}).value||"",
+        duration:($("#studioDur")||{}).value||"short",
+        voice:($("#studioVoice")||{}).value||"aria",
+        hindi_subtitles:($("#studioHindi")||{}).checked!==false};
+      const sm=$("#studioMsg"); if(sm)sm.textContent="⏳ Server par ban rahi hai…";
       try{const r=await api("/api/documentary/run",{method:"POST",
-        body:JSON.stringify({mode})});
+        body:JSON.stringify(payload)});
         if(r.error){$("#docMsg").textContent="⚠ "+r.error;btn.disabled=false;return}
       }catch(e){$("#docMsg").textContent="⚠ "+e.message;btn.disabled=false;return}
       const poll=setInterval(async()=>{
@@ -151,6 +198,9 @@ async function render(prefill=""){
     const dt=$("#docTest"),du=$("#docUpload");
     if(dt)dt.onclick=()=>docRun("test",dt);
     if(du)du.onclick=()=>docRun("publish",du);
+    const sg=$("#studioGen"),sp=$("#studioPub");
+    if(sg)sg.onclick=()=>docRun("test",sg);
+    if(sp)sp.onclick=()=>docRun("publish",sp);
     if(doc.running){const poll=setInterval(async()=>{
       const s=await api("/api/documentary/status").catch(()=>null);
       if(s&&!s.running){clearInterval(poll);if(current==="Overview")render()}},8000)}

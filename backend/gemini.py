@@ -46,3 +46,29 @@ async def chat(message, history=None):
                 break
     return {"configured": True,
             "reply": f"Gemini error {last.status_code}: {last.text[:300]}"}
+
+
+async def generate(prompt, system="You are a documentary script writer. Reply only as asked."):
+    """Raw text generation for documentary scripts/translation. Returns
+    text or None (no key / error). Key only from env."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return None
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt[:12000]}]}],
+            "systemInstruction": {"parts": [{"text": system}]},
+            "generationConfig": {"temperature": 0.8, "maxOutputTokens": 4096}}
+    try:
+        async with httpx.AsyncClient(timeout=90) as c:
+            for model in [MODEL] + [m for m in FALLBACKS if m != MODEL]:
+                r = await c.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    params={"key": key}, json=body)
+                if r.status_code == 200:
+                    data = r.json()
+                    return "".join(pt.get("text", "") for pt in
+                                   data["candidates"][0]["content"]["parts"]).strip()
+                if r.status_code != 404:
+                    return None
+    except Exception:
+        return None
+    return None

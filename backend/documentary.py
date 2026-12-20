@@ -19,6 +19,8 @@ if not os.path.isabs(OUT):
     OUT = os.path.join(ROOT, OUT)
 W, H, FPS = 720, 1280, 20
 VOICE = "en-US-AriaNeural"  # engaging female documentary voice
+VOICES = {"aria": "en-US-AriaNeural", "jenny": "en-US-JennyNeural",
+          "sonia": "en-GB-SoniaNeural", "andrew": "en-US-AndrewNeural"}
 
 # Original scripts about true mystery/history topics (facts are public domain,
 # wording is ours). lines[0] is the hook.
@@ -156,7 +158,7 @@ PALETTES = [
     ((217, 119, 6), (185, 28, 28), (254, 240, 138), (255, 255, 255)),    # amber->red
     ((13, 148, 136), (249, 115, 22), (255, 255, 255), (255, 214, 64)),   # teal->orange sunrise
 ]
-KINDS = ["hook", "date", "map", "news", "pulse", "panels", "news", "ending"]
+KINDS = ["hook", "date", "map", "chart", "timeline", "news", "infographic", "pulse", "panels", "news"]
 
 _running = False
 
@@ -231,8 +233,21 @@ def _kinetic(draw, text, progress, cx, cy, accent, size=54):
         y += lh
 
 
+def _is_devanagari(text):
+    return any("\u0900" <= ch <= "\u097f" for ch in text)
+
+
+def _font_dev(size):
+    from PIL import ImageFont
+    for base in ("/usr/share/fonts/truetype/noto/", "/usr/share/fonts/truetype/dejavu/"):
+        for n in ("NotoSansDevanagari-Bold.ttf", "NotoSansDevanagari-Regular.ttf"):
+            if os.path.exists(base + n):
+                return ImageFont.truetype(base + n, size)
+    return _font(size)
+
+
 def _subtitle(draw, text):
-    font = _font(27, bold=False)
+    font = _font_dev(29) if _is_devanagari(text) else _font(27, bold=False)
     lines = _wrap(draw, text, font, W - 150)[:2]
     lh, pad = 36, 16
     bh = lh * len(lines) + pad * 2
@@ -368,6 +383,62 @@ def _scene_frame(topic, i, t, dur, base):
         img.paste(card, (cx, 205), card)
         d = ImageDraw.Draw(img, "RGBA")
         _kinetic(d, line, p, W // 2, 880, accent, 48)
+    elif kind == "chart":
+        # VOX-style animated bar chart infographic
+        d.rounded_rectangle([60, 205, W - 60, 700], 28, fill=(255, 255, 255, 235))
+        d.text((W // 2, 245), "THE NUMBERS", font=_font(38), fill=(30, 27, 75), anchor="ma")
+        vals = [0.35, 0.62, 0.48, 0.85, 1.0]
+        labels = ["START", "RISE", "DIP", "SURGE", "PEAK"]
+        cols = [(249,115,22),(14,116,144),(124,58,237),(236,72,153),(220,38,38)]
+        base_y = 640
+        for j, v in enumerate(vals):
+            bp = _ease(min(1.0, max(0.0, (t - 0.3 - j * 0.22) / 0.7)))
+            bh = int(300 * v * bp)
+            x = 105 + j * 112
+            d.rounded_rectangle([x, base_y - bh, x + 76, base_y], 12, fill=cols[j])
+            if bp > 0.6:
+                d.text((x + 38, base_y - bh - 42), str(int(v * 100)), font=_font(32),
+                       fill=(30, 27, 75), anchor="ma")
+            d.text((x + 38, base_y + 14), labels[j], font=_font(21), fill=(71, 85, 105), anchor="ma")
+        d.line([(88, base_y), (W - 88, base_y)], fill=(30, 27, 75), width=5)
+        _kinetic(d, line, p, W // 2, 880, accent, 48)
+    elif kind == "timeline":
+        # animated timeline with year markers
+        d.text((W // 2, 250), "TIMELINE", font=_font(44), fill=(255, 255, 255), anchor="ma")
+        y_line = 500
+        tp = _ease(min(1.0, t / (dur * 0.75)))
+        d.line([(70, y_line), (70 + int((W - 140) * tp), y_line)], fill=(255, 255, 255), width=9)
+        years = [topic.get("date", "")[:4] or "THEN", "NEXT", "LATER", "TODAY"]
+        for j, yr in enumerate(years):
+            x = 110 + j * 165
+            mp = min(1.0, max(0.0, (t - 0.4 - j * 0.45) / 0.4))
+            if mp <= 0:
+                continue
+            r = int(16 + 26 * _ease(mp))
+            bob = math.sin(t * 3 + j) * 6
+            d.ellipse([x - r, y_line - r + bob, x + r, y_line + r + bob], fill=accent,
+                      outline=(255, 255, 255), width=5)
+            d.text((x, y_line + 70), yr[:9], font=_font(27), fill=(255, 255, 255), anchor="ma")
+            d.line([(x, y_line - r + bob), (x, y_line - 120)], fill=(255, 255, 255, 170), width=4)
+            d.rounded_rectangle([x - 52, y_line - 185, x + 52, y_line - 122], 14, fill=(255, 255, 255))
+            d.text((x, y_line - 168), str(j + 1), font=_font(40), fill=(190, 24, 60), anchor="ma")
+        _kinetic(d, line, p, W // 2, 850, accent, 48)
+    elif kind == "infographic":
+        # big-number infographic card, counting up
+        cp = _ease(min(1.0, t / 0.65))
+        card_y = int(230 + (1 - cp) * 420)
+        d.rounded_rectangle([80, card_y + 12, W - 68, card_y + 452], 32, fill=(15, 23, 60, 110))
+        d.rounded_rectangle([72, card_y, W - 72, card_y + 440], 32, fill=(255, 255, 255))
+        d.rectangle([72, card_y, W - 72, card_y + 92], fill=accent)
+        d.text((W // 2, card_y + 46), "KEY FACT", font=_font(40), fill=(255, 255, 255), anchor="mm")
+        num = int(100 * _ease(min(1.0, max(0.0, (t - 0.5) / (dur - 1.4)))))
+        d.text((W // 2, card_y + 245), f"{num}%", font=_font(150), fill=(190, 24, 60), anchor="mm")
+        d.rounded_rectangle([130, card_y + 345, W - 130, card_y + 378], 16, fill=(226, 232, 240))
+        d.rounded_rectangle([130, card_y + 345, 130 + int((W - 260) * num / 100), card_y + 378],
+                            16, fill=(22, 163, 74))
+        d.text((W // 2, card_y + 398), topic["place"][:26], font=_font(28),
+               fill=(71, 85, 105), anchor="ma")
+        _kinetic(d, line, p, W // 2, 900, accent, 48)
     elif kind == "pulse":
         cx, cy = W // 2, 430
         for k in range(4):
@@ -413,7 +484,8 @@ def _scene_frame(topic, i, t, dur, base):
     d.rounded_rectangle([60, 74, W - 60, 88], 7, fill=(255, 255, 255, 70))
     d.rounded_rectangle([60, 74, 60 + int((W - 120) * ((i + p) / len(topic["lines"]))), 88], 7,
                         fill=accent)
-    _subtitle(d, line)
+    subs = topic.get("subs") or []
+    _subtitle(d, subs[i] if i < len(subs) and subs[i] else line)
     return img
 
 
@@ -430,11 +502,11 @@ def _probe_dur(path):
     return float(r.stdout.strip() or 0)
 
 
-def _voice_line(text, path):
+def _voice_line(text, path, voice=VOICE):
     """Expressive female voice per line. edge-tts Aria, slightly slower +
     brighter pitch for documentary feel; gTTS fallback; silence last resort."""
     try:
-        _run([sys.executable, "-m", "edge_tts", "--voice", VOICE, "--rate=-5%",
+        _run([sys.executable, "-m", "edge_tts", "--voice", voice, "--rate=-5%",
               "--pitch=+2Hz", "--text", text, "--write-media", path], timeout=90)
         if os.path.getsize(path) > 1000:
             return "edge-tts"
@@ -455,14 +527,14 @@ def _voice_line(text, path):
         return "silent"
 
 
-def render(topic, work):
+def render(topic, work, voice=VOICE):
     """Render one documentary. Returns dict with file/thumb/duration/voice."""
     os.makedirs(work, exist_ok=True)
     lines = topic["lines"]
     voice_files, durs, engines = [], [], []
     for i, line in enumerate(lines):
         vf = os.path.join(work, f"v{i}.mp3")
-        engines.append(_voice_line(line, vf))
+        engines.append(_voice_line(line, vf, voice))
         durs.append(max(3.2, _probe_dur(vf) + 0.45))
         voice_files.append(vf)
     total = sum(durs)
@@ -547,6 +619,158 @@ def pick_topic():
     return topic
 
 
+def _template_topic(topic_text, long_form):
+    t = topic_text.strip().rstrip(".")
+    title = (t[:1].upper() + t[1:])[:90]
+    lines = [
+        f"There is a story about {t} that almost nobody knows.",
+        "It begins in a place where everything looked completely normal.",
+        "But the numbers told a very different story.",
+        "Year by year, the pattern became impossible to ignore.",
+        "Experts argued about what it meant. The evidence kept growing.",
+        "Then came the turning point that changed everything.",
+        "Today, its effects are still unfolding around us.",
+        f"And the full story of {t} is still being written.",
+    ]
+    if long_form:
+        extra = [
+            "To understand it, we have to go back to the beginning.",
+            "The first signs were small, and easy to dismiss.",
+            "A map of the change shows how fast it spread.",
+            "Behind the headlines, ordinary people felt it first.",
+            "Some tried to stop it. Others tried to profit from it.",
+            "The data, decade by decade, leaves little doubt.",
+            "What looked like a mystery was really a chain of causes.",
+            "Each cause fed the next, like dominoes falling in a line.",
+            "By the time the world noticed, it was already too late to reverse.",
+            "And yet, the most surprising chapter was still to come.",
+            "New evidence keeps arriving, and the picture keeps sharpening.",
+            "Historians now call it one of the defining stories of its age.",
+            "Its lessons reach far beyond where it started.",
+            "So the next time you hear about it, remember the numbers.",
+            "Remember the timeline. Remember how quietly it began.",
+            "Because the biggest changes rarely announce themselves.",
+        ]
+        lines = lines[:4] + extra + lines[4:]
+    words = [w for w in title.split() if w.isalpha()]
+    return {"id": "user-topic", "title": title,
+            "stamp": " ".join(words[:2]).upper()[:18] or "UNTOLD",
+            "date": "THE STORY", "place": "THE BLUEPRINT FILES",
+            "lines": lines, "tags": "documentary,true story,history,explained"}
+
+
+async def build_topic(topic_text, duration="short", hindi_subtitles=True):
+    """User topic -> documentary script. Gemini (if key in env) writes
+    research-style script + Hindi subtitles; else honest template +
+    English subtitles. Returns (topic_dict, note)."""
+    long_form = duration == "long"
+    n_lines = 26 if long_form else 7
+    from . import gemini
+    if gemini.configured():
+        prompt = (
+            f'Write an original English documentary script about: "{topic_text}". '
+            f"Exactly {n_lines} narration lines, each 10-18 words, strong hook first, "
+            "factual, no invented statistics presented as certain. "
+            + ("Also give a natural Hindi (Devanagari) subtitle translation for each line. "
+               if hindi_subtitles else "")
+            + 'Reply ONLY valid JSON: {"title":"...","stamp":"2-3 WORDS","date":"MONTH YEAR or era",'
+              '"place":"PLACE","lines":["..."]'
+            + (',"hindi":["..."]' if hindi_subtitles else "")
+            + ',"tags":"comma,separated,tags"}')
+        raw = await gemini.generate(prompt)
+        if raw:
+            try:
+                txt = raw[raw.index("{"):raw.rindex("}") + 1]
+                data = json.loads(txt)
+                lines = [str(x).strip() for x in data.get("lines", []) if str(x).strip()]
+                if len(lines) >= 5:
+                    topic = {"id": "user-topic",
+                             "title": str(data.get("title") or topic_text)[:90],
+                             "stamp": str(data.get("stamp") or "UNTOLD")[:18].upper(),
+                             "date": str(data.get("date") or "THE STORY")[:20].upper(),
+                             "place": str(data.get("place") or "THE STORY")[:26].upper(),
+                             "lines": lines[:30],
+                             "tags": str(data.get("tags") or "documentary,true story")}
+                    if hindi_subtitles:
+                        hindi = [str(x).strip() for x in data.get("hindi", [])]
+                        if len(hindi) >= len(topic["lines"]):
+                            topic["subs"] = hindi[:len(topic["lines"])]
+                            return topic, "Script + Hindi subtitles: Gemini"
+                        return topic, "Script: Gemini; Hindi subtitle nahi mili, English subtitles lage"
+                    return topic, "Script: Gemini; English subtitles"
+            except Exception as e:
+                db.log("warn", "documentary", f"Gemini script parse failed: {e}")
+    topic = _template_topic(topic_text, long_form)
+    note = ("Gemini key nahi hai, template script + English subtitles lage. "
+            "Hindi subtitles ke liye Render env me GEMINI_API_KEY chahiye."
+            if hindi_subtitles else "Template script + English subtitles")
+    return topic, note
+
+
+async def add_hindi_subs(topic):
+    """Translate built-in topic lines to Hindi via Gemini if available."""
+    from . import gemini
+    if not gemini.configured():
+        return "Hindi subtitles ke liye GEMINI_API_KEY chahiye; English subtitles lage"
+    raw = await gemini.generate(
+        "Translate each numbered English documentary line to natural Hindi "
+        "(Devanagari), same count, reply ONLY a JSON array of strings.\n"
+        + "\n".join(f"{i+1}. {ln}" for i, ln in enumerate(topic["lines"])))
+    if raw:
+        try:
+            hindi = json.loads(raw[raw.index("["):raw.rindex("]") + 1])
+            hindi = [str(x).strip() for x in hindi]
+            if len(hindi) >= len(topic["lines"]):
+                topic["subs"] = hindi[:len(topic["lines"])]
+                return "Hindi subtitles: Gemini"
+        except Exception:
+            pass
+    return "Hindi translation fail; English subtitles lage"
+
+
+def _usage_bump():
+    today = _ist_now().date().isoformat()
+    try:
+        u = json.loads(db.kv_get("documentary_usage") or "{}")
+    except Exception:
+        u = {}
+    if u.get("date") != today:
+        u = {"date": today, "count": 0, "total": u.get("total", 0)}
+    u["count"] = u.get("count", 0) + 1
+    u["total"] = u.get("total", 0) + 1
+    db.kv_set("documentary_usage", json.dumps(u))
+    return u
+
+
+def _usage():
+    today = _ist_now().date().isoformat()
+    try:
+        u = json.loads(db.kv_get("documentary_usage") or "{}")
+    except Exception:
+        u = {}
+    return {"date": today, "today": u.get("count", 0) if u.get("date") == today else 0,
+            "total": u.get("total", 0),
+            "cost_note": "Free: server rendering + edge-tts voice. Gemini sirf tab "
+                         "use hota hai jab GEMINI_API_KEY env me ho (script/Hindi). "
+                         "Muse subscription API se use nahi ho sakti."}
+
+
+def _history_add(entry):
+    try:
+        hist = json.loads(db.kv_get("documentary_history") or "[]")
+    except Exception:
+        hist = []
+    hist.insert(0, entry)
+    db.kv_set("documentary_history", json.dumps(hist[:30]))
+
+
+def _history():
+    try:
+        return json.loads(db.kv_get("documentary_history") or "[]")
+    except Exception:
+        return []
+
+
 def _set_status(**kw):
     cur = {}
     try:
@@ -578,7 +802,13 @@ def status():
             "topic": st.get("topic"), "last_result": st.get("last_result"),
             "last_error": st.get("last_error"), "updated_at": st.get("updated_at"),
             "preview": preview or None,
-            "topics_total": len(TOPICS)}
+            "topics_total": len(TOPICS),
+            "usage": _usage(), "history": _history(),
+            "voices": [{"id": k, "voice": v} for k, v in VOICES.items()],
+            "gemini_configured": bool(os.environ.get("GEMINI_API_KEY")),
+            "claude_note": "Muse subscription ka koi official API nahi hai jisse "
+                           "website video bana sake. System free server rendering + "
+                           "optional Gemini key use karta hai; Muse token kharch nahi hota."}
 
 
 def _seo(topic):
@@ -590,14 +820,37 @@ def _seo(topic):
     return title, desc, topic["tags"] + ",shorts,viral shorts,unsolved mystery"
 
 
-async def generate_and_publish(mode="publish"):
+async def generate_and_publish(mode="publish", topic_text="", duration="short", voice="aria", hindi_subtitles=True):
     """mode='publish': render + upload YouTube+Instagram.
     mode='test': render only, save as website Testing Video preview."""
     global _running
     if _running:
         return {"ok": False, "error": "Documentary already ban rahi hai"}
     _running = True
-    topic = pick_topic()
+    voice_id = VOICES.get(str(voice).lower(), VOICE)
+    note = ""
+    if topic_text and topic_text.strip():
+        topic, note = await build_topic(topic_text.strip(), duration, hindi_subtitles)
+    else:
+        topic = pick_topic()
+        if duration == "long":
+            topic = dict(topic)
+            topic["lines"] = topic["lines"] + [
+                "But that is only the beginning of the story.",
+                "The evidence, gathered over years, paints a clearer picture.",
+                "Each new discovery answered one question and raised two more.",
+                "The numbers, plotted over time, show how deep the mystery runs.",
+                "Witnesses described the same strange details, independently.",
+                "Official explanations changed again and again.",
+                "What remains is a timeline with a hole in the middle.",
+                "And that hole is exactly where the truth is hiding.",
+                "Until it is filled, this file stays open.",
+            ]
+        if hindi_subtitles:
+            note = await add_hindi_subs(topic)
+        else:
+            note = "English subtitles"
+    _set_status(note=note)
     _set_status(state="rendering", topic=topic["title"], mode=mode, last_error=None)
     db.log("info", "documentary", f"Rendering '{topic['title']}' mode={mode}")
     try:
@@ -606,7 +859,7 @@ async def generate_and_publish(mode="publish"):
             "INSERT INTO videos(script_id,title,format,status,created_at,updated_at)"
             " VALUES(NULL,?,'short','rendering',?,?)", (topic["title"], db.now(), db.now()))
         work = os.path.join(OUT, f"doc{vid}")
-        res = await asyncio.to_thread(render, topic, work)
+        res = await asyncio.to_thread(render, topic, work, voice_id)
         final = os.path.join(OUT, f"video{vid}.mp4")
         os.replace(res["file"], final)
         thumb = os.path.join(OUT, f"thumb{vid}.jpg")
@@ -620,7 +873,9 @@ async def generate_and_publish(mode="publish"):
                    "voice_engine": res["voice_engine"]}
         db.kv_set("documentary_preview", json.dumps(preview))
         result = {"ok": True, "video_id": vid, "topic": topic["title"],
-                  "preview": preview, "published": []}
+                  "preview": preview, "published": [], "note": note,
+                  "duration_mode": duration, "voice": voice_id}
+        _usage_bump()
         if mode == "publish":
             from . import publish
             title, desc, tags = _seo(topic)
@@ -628,6 +883,10 @@ async def generate_and_publish(mode="publish"):
                 publish.schedule(vid, platform, title, desc, db.now(), tags=tags)
             result["published"] = await publish.run_queue()
             _mark_slot_done()
+        _history_add({"topic": topic["title"], "at": db.now(), "mode": mode,
+                      "thumb": preview["thumb"], "url": preview["url"],
+                      "duration_sec": preview["duration_sec"],
+                      "published": result["published"], "note": note})
         _set_status(state="done", last_result=result)
         db.log("info", "documentary",
                f"Done '{topic['title']}' mode={mode} published={result['published']}")
