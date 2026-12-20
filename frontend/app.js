@@ -60,9 +60,9 @@ async function render(prefill=""){
       api("/api/autopilot/status").catch(()=>({})),
       api("/api/published").catch(()=>[]),
       api("/api/documentary/status").catch(()=>({}))]);
-    const docOn=doc.enabled!==false;
+    const docOn=doc.enabled===true;
     const nowIST=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
-    const slots=(st.times_ist||[]).slice().sort();
+    const slots=((doc.slots_ist&&doc.slots_ist.length)?doc.slots_ist:(st.times_ist||[])).slice().sort();
     const mins=nowIST.getHours()*60+nowIST.getMinutes();
     let next=slots.find(t=>{const[a,b]=t.split(":").map(Number);return a*60+b>mins});
     const nextLabel=next?`Aaj ${next} IST`:(slots.length?`Kal ${slots[0]} IST`:"—");
@@ -78,19 +78,12 @@ async function render(prefill=""){
       voice, background song + sound effects. Documentary yahi website banati hai
       aur YouTube + Instagram upload karti hai — roz 9, 1, 5, 9 baje IST.</p>
       <div class="hero-stats">
-        <div><div class="big count" data-n="${st.videos_per_day||0}">0</div><div class="muted">videos / din</div></div>
+        <div><div class="big count" data-n="${slots.length||4}">0</div><div class="muted">videos / din</div></div>
         <div><div class="big">${esc(nextLabel)}</div><div class="muted">agla upload</div></div>
         <div><div class="big count" data-n="${d.published||0}">0</div><div class="muted">published</div></div>
       </div>
       <p class="muted">⏰ Slots IST: ${slots.map(esc).join(" · ")||"—"} ·
       🌐 ${st.language==="en"?"English":"Hindi"} · 🔓 YouTube ${esc(st.youtube_privacy||"")}</p>
-    </div>
-    <h2>🔗 Accounts</h2>
-    <div class="grid">
-      <div class="card"><h3>▶️ YouTube</h3><p><span class="pulse-dot ${yt.status==="connected"?"on":"off"}"></span>
-        <b>${esc(yt.account_name||"Not connected")}</b> · ${esc(yt.status||"")}</p></div>
-      <div class="card"><h3>📸 Instagram</h3><p><span class="pulse-dot ${ig.status==="connected"?"on":"off"}"></span>
-        <b>${esc(ig.account_name||"Not connected")}</b> · ${esc(ig.status||"")}</p></div>
     </div>
     <h2>🧪 Testing Video</h2>
     <div class="card">
@@ -111,6 +104,13 @@ async function render(prefill=""){
         doc.state==="failed"?"⚠ Last fail: "+esc(doc.last_error||""):
         doc.last_result&&doc.last_result.published&&doc.last_result.published.length?
         "✅ Last upload: "+doc.last_result.published.map(x=>esc(x.url||x.result||"")).join(" · "):""}</p>
+    </div>
+    <h2>🔗 Accounts</h2>
+    <div class="grid">
+      <div class="card"><h3>▶️ YouTube</h3><p><span class="pulse-dot ${yt.status==="connected"?"on":"off"}"></span>
+        <b>${esc(yt.account_name||"Not connected")}</b> · ${esc(yt.status||"")}</p></div>
+      <div class="card"><h3>📸 Instagram</h3><p><span class="pulse-dot ${ig.status==="connected"?"on":"off"}"></span>
+        <b>${esc(ig.account_name||"Not connected")}</b> · ${esc(ig.status||"")}</p></div>
     </div>
     <h2>🎛️ Quick control</h2>
     <div class="card">
@@ -677,7 +677,7 @@ render();
 
 // PWA: installable app + offline shell
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js?v=3",{updateViaCache:"none"}).then(r=>r.update()).catch(() => {}));
 }
 let deferredInstall = null;
 window.addEventListener("beforeinstallprompt", e => {

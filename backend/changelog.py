@@ -1,6 +1,8 @@
 """Update feed shown in the Muse Admin section. Muse adds an entry with
 every shipped change so the user sees all updates inside the app."""
 UPDATES = [
+    {"date": "2026-12-20", "title": "Testing Video upar + sahi ON badge 🧪✅",
+     "detail": "Home par Testing Video section ab hero card ke theek neeche hai — scroll kiye bina dikhega, preview ho to player, na ho to button. Documentary Automation badge ab asli documentary status se ON/OFF dikhata hai. Purana cached version bhi khud update ho jayega."},
     {"date": "2026-12-20", "title": "Colorful Documentary Automation + Testing Video 🎬🌈",
      "detail": "Ab documentary website/server khud banata aur YouTube + Instagram upload karta hai — chat ki zaroorat nahi. Black-black style gaya: rang-biranga motion graphics animation (stamp, date tiles, map route, newspaper, pulse, sunrise), ladki ki engaging English voice, halka background song + sound effects, subtitles. Roz 9, 1, 5, 9 baje IST automatic. Home par Testing Video section: 'Testing video banao' dabao aur video website me hi play karke check karo, phir 'Upload karo' se direct publish."},
     {"date": "2026-12-19", "title": "Overall Report section 📊",
