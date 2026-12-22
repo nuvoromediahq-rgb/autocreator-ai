@@ -1,9 +1,13 @@
 """Official-API publishing. If an account is not connected the job stays queued
 with a clear status - success is never faked. Idempotency key prevents duplicates."""
-import os, hashlib, asyncio
+import os, hashlib, asyncio, hmac
 import httpx
 from . import db
 from .oauth import get_token, fresh_token
+
+def public_token(fname):
+    key = (os.environ.get("ADMIN_PASSWORD") or os.environ.get("FERNET_KEY") or "autocreator").encode()
+    return hmac.new(key, fname.encode(), hashlib.sha256).hexdigest()[:32]
 
 def schedule(video_id, platform, title, description, when, tags=''):
     key = hashlib.sha256(f"{video_id}:{platform}:{title}".encode()).hexdigest()
@@ -19,11 +23,11 @@ def schedule(video_id, platform, title, description, when, tags=''):
 async def publish_youtube(post, video):
     token = await fresh_token("youtube")
     if not token: raise RuntimeError("YouTube not connected - connect a new account first")
-    privacy = db.get_setting("youtube_privacy", "private")
+    privacy = post.get("privacy") or db.get_setting("youtube_privacy", "private")
     if privacy not in ("private", "unlisted", "public"): privacy = "private"
     tags = [t.strip() for t in (post.get("tags") or "").split(",") if t.strip()]
     meta = {"snippet": {"title": post["title"][:100], "description": post["description"] or "",
-                        "tags": tags, "categoryId": "27"},
+                        "tags": tags, "categoryId": "27", "defaultLanguage": "en"},
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}}
     async with httpx.AsyncClient(timeout=600) as c:
         r = await c.post("https://www.googleapis.com/upload/youtube/v3/videos",
@@ -41,10 +45,9 @@ async def publish_youtube(post, video):
 async def publish_instagram(post, video):
     token = await fresh_token("instagram")
     if not token: raise RuntimeError("Instagram not connected - connect a new Professional account first")
-    public_url = os.environ.get("PUBLIC_VIDEO_BASE_URL", "").rstrip("/")
+    public_url = (os.environ.get("PUBLIC_VIDEO_BASE_URL") or os.environ.get("APP_BASE_URL", "")).rstrip("/")
     if not public_url:
-        raise RuntimeError("Instagram API needs the video at a PUBLIC https URL. "
-                           "Set PUBLIC_VIDEO_BASE_URL to your deployed site URL (video must be reachable).")
+        raise RuntimeError("Instagram API needs the video at a PUBLIC https URL. Set APP_BASE_URL to your deployed site URL.")
     from .oauth import _account
     acct = _account("instagram") or {}
     ig_id = acct.get("account_id")
@@ -52,7 +55,7 @@ async def publish_instagram(post, video):
     fname = os.path.basename(video["file_path"])
     async with httpx.AsyncClient(timeout=120) as c:
         r = await c.post(f"https://graph.facebook.com/v27.0/{ig_id}/media",
-                         data={"media_type": "REELS", "video_url": f"{public_url}/output/{fname}",
+                         data={"media_type": "REELS", "video_url": f"{public_url}/api/public-video/{fname}?t={public_token(fname)}",
                                "caption": f"{post['title']}\n{post['description'] or ''}",
                                "access_token": token})
         r.raise_for_status(); container = r.json()["id"]

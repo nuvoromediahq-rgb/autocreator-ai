@@ -2,11 +2,11 @@ const $=s=>document.querySelector(s);
 const api=async(u,o={})=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});
   const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||r.status); return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SECTIONS=["Overview","Documentary Studio","Voice Studio","Video Editor","Thumbnail Studio","SEO Studio","Viral Analysis","Automation Agent","AI Command Center","Motion Plan","Timeline Editor","Telegram Storage","Google AI Studio","Usage Monitor","Overall Report","Viral Lab","YouTube Dashboard","Instagram Dashboard","AI Assistant","Muse Admin","Account Connections"];
+const SECTIONS=["Overview","Video Editor","YouTube Dashboard","Instagram Dashboard","Automation Agent","Account Connections"];
 const NAV_LABELS={"Overview":"🏠 Dashboard","YouTube Dashboard":"▶️ YouTube","Instagram Dashboard":"📸 Instagram",
 "Overall Report":"📊 Overall Report","Viral Lab":"🔥 Viral Lab","AI Assistant":"🤖 Chatbot","Muse Admin":"🛠 Muse Admin","Account Connections":"🔗 Accounts",
-"Documentary Studio":"🎬 Create Documentary","Voice Studio":"🎙 Voice Studio","Video Editor":"✂️ Video Editor / Library","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
-"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Telegram Storage":"✈️ Telegram Storage","Automation Agent":"🤖 Automation Agent","Google AI Studio":"🌐 Google AI Video Studio","Usage Monitor":"💸 Usage Monitor"};
+"Documentary Studio":"🎬 Create Documentary","Voice Studio":"🎙 Voice Studio","Video Editor":"📚 Library / Upload","Thumbnail Studio":"🖼 Thumbnail Studio","SEO Studio":"🏷 SEO Studio",
+"Viral Analysis":"📉 Viral Analysis","AI Command Center":"🧠 AI Command Center","Motion Plan":"🎞 Motion Plan","Timeline Editor":"🎬 Timeline Editor","Telegram Storage":"✈️ Telegram Storage","Automation Agent":"🤖 Automation / Schedule","Google AI Studio":"🌐 Google AI Video Studio","Usage Monitor":"💸 Usage Monitor"};
 let current="Overview";
 $("#nav").innerHTML=SECTIONS.map(s=>`<button data-s="${s}">${NAV_LABELS[s]||s}</button>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.s){current=e.target.dataset.s;render();
@@ -182,6 +182,26 @@ async function render(prefill=""){
           ${h.note?`<br>${esc(h.note)}`:""}</p></div></div>`).join("")}</div>`:""}
     </div>
     <h2>🧪 Testing Video</h2>
+    <div class="card" id="manualUploadCard">
+      <h3>📤 Manual Upload — apni MP4 publish karo</h3>
+      <label>Video file (.mp4)</label><input type="file" id="muFile" accept="video/mp4,.mp4">
+      <label>Title</label><input id="muTitle" placeholder="Video title">
+      <label>Description</label><textarea id="muDesc" rows="3" placeholder="Description + hashtags"></textarea>
+      <label>Thumbnail (optional, jpg/png)</label><input type="file" id="muThumb" accept="image/jpeg,image/png">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>Privacy (YouTube)</label><select id="muPrivacy">
+          <option value="public">Public</option><option value="private">Private</option>
+          <option value="unlisted">Unlisted</option></select></div>
+        <div><label>Platforms</label>
+          <label><input type="checkbox" id="muYt" checked> YouTube</label>
+          <label><input type="checkbox" id="muIg" checked> Instagram</label></div>
+      </div>
+      <button class="btn" id="muBtn">🚀 Publish karo</button>
+      <p id="muMsg" class="muted"></p>
+    </div>
+    <div class="card" id="libCard"><h3>📚 Library — Drive + Website videos</h3>
+      <p class="muted">Upar title/description/privacy/platform bharo, phir kisi video par Post dabao. Post hone ke baad video library se delete ho jayegi.</p>
+      <div id="libList"><p class="muted">⏳ Library load ho rahi hai…</p></div></div>
     <div class="card">
       ${doc.preview&&doc.preview.url?`
       <video controls playsinline preload="metadata" poster="${esc(doc.preview.thumb||"")}?v=${encodeURIComponent(doc.preview.at||"")}"
@@ -377,6 +397,50 @@ async function render(prefill=""){
         ${esc((h.at||"").slice(0,16).replace("T"," "))} · ${esc(h.mode||"")} · ${Math.round(h.duration_sec||0)}s
         ${(h.published||[]).map(x=>x.url?`· <a href="${esc(x.url)}" target="_blank">link ↗</a>`:"").join("")}</p></div>
       </div>`).join("")||`<div class="card">Abhi koi video nahi bani.</div>`}</div>`;
+    $("#muBtn").onclick=async()=>{
+      const f=$("#muFile").files[0], msg=$("#muMsg");
+      if(!f){msg.textContent="⚠ Pehle MP4 file chuno";return}
+      if(!$("#muTitle").value.trim()){msg.textContent="⚠ Title likho";return}
+      const plats=[]; if($("#muYt").checked)plats.push("youtube"); if($("#muIg").checked)plats.push("instagram");
+      if(!plats.length){msg.textContent="⚠ Ek platform chuno";return}
+      const fd=new FormData();
+      fd.append("file",f); fd.append("title",$("#muTitle").value.trim());
+      fd.append("description",$("#muDesc").value); fd.append("privacy",$("#muPrivacy").value);
+      fd.append("platforms",plats.join(","));
+      const th=$("#muThumb").files[0]; if(th)fd.append("thumbnail",th);
+      $("#muBtn").disabled=true; msg.textContent="⏳ Upload + publish ho raha hai, page band mat karo…";
+      try{
+        const r=await fetch("/api/manual-upload",{method:"POST",body:fd});
+        const d=await r.json().catch(()=>({}));
+        if(!r.ok) throw new Error(d.detail||r.status);
+        msg.innerHTML=d.results.map(x=>x.url
+          ?`✅ ${esc(x.platform)}: <a href="${esc(x.url)}" target="_blank">${esc(x.url)}</a>`
+          :`⚠ ${esc(x.platform)}: ${esc(x.status||"")} ${esc(x.error||"")}`).join("<br>");
+      }catch(e){msg.textContent="⚠ "+e.message}
+      $("#muBtn").disabled=false};
+    (async()=>{const el=$("#libList"); if(!el)return;
+      try{const lib=await api("/api/library");
+        let h="";
+        if(!lib.drive_connected) h+=`<p class="muted">⚠ Google Drive connected nahi hai. <a href="/api/oauth/drive/start">Drive connect karo</a> — phir Drive ki videos yahan dikhengi.</p>`;
+        else if(lib.drive_error) h+=`<p class="muted">⚠ Drive: ${esc(lib.drive_error)}</p>`;
+        const row=(src,ref,name,meta)=>`<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0">
+          <div><b>${esc(name)}</b><p class="muted" style="margin:2px 0">${esc(meta)}</p></div>
+          <button class="btn" data-libpost="${src}:${esc(ref)}" data-name="${esc(name)}">🚀 Post</button></div>`;
+        h+=(lib.drive||[]).map(f=>row("drive",f.id,f.name,`Google Drive · ${f.size_mb||"?"} MB`)).join("");
+        h+=(lib.local||[]).map(v=>row("local",v.id,v.title||("Video "+v.id),"Website library")).join("");
+        el.innerHTML=h||`<p class="muted">Library khaali hai. Drive me video daalo ya upar se MP4 upload karo.</p>`;
+        el.querySelectorAll("[data-libpost]").forEach(b=>b.onclick=async()=>{
+          const [src,ref]=b.dataset.libpost.split(/:(.+)/);
+          const title=$("#muTitle").value.trim()||b.dataset.name.replace(/\.mp4$/i,"");
+          const plats=[]; if($("#muYt").checked)plats.push("youtube"); if($("#muIg").checked)plats.push("instagram");
+          b.disabled=true; b.textContent="⏳ Posting…";
+          try{const d=await api("/api/library/post",{method:"POST",body:JSON.stringify(
+            {source:src,ref,title,description:$("#muDesc").value,privacy:$("#muPrivacy").value,platforms:plats.join(",")})});
+            $("#muMsg").innerHTML=d.results.map(x=>x.url?`✅ ${esc(x.platform)}: <a href="${esc(x.url)}" target="_blank">${esc(x.url)}</a>`:`⚠ ${esc(x.platform)}: ${esc(x.error||x.status||"")}`).join("<br>")
+              +(d.deleted_from_library?"<br>🗑 Library se delete ho gayi.":"");
+            setTimeout(render,1500);
+          }catch(e){$("#muMsg").textContent="⚠ "+e.message; b.disabled=false; b.textContent="🚀 Post"}});
+      }catch(e){el.innerHTML=`<p class="muted">⚠ Library load fail: ${esc(e.message)}</p>`}})();
     const bind=(id,out)=>{const el=$(id);if(el)el.oninput=e=>$(out).textContent=e.target.value};
     bind("#edVolVoice","#edVv");bind("#edVolMusic","#edVm");bind("#edVolSfx","#edVs");bind("#edSubSize","#edSub");
     const saveSettings=async()=>{

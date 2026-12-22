@@ -7,7 +7,7 @@ if os.path.exists(_env):
         if line and not line.startswith("#") and "=" in line:
             k, v = line.split("=", 1); os.environ.setdefault(k.strip(), v.strip())
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -40,7 +40,7 @@ async def login_submit(request: Request):
 @app.middleware("http")
 async def admin_lock(request, call_next):
     pw = os.environ.get("ADMIN_PASSWORD", "")
-    if pw and request.url.path not in ("/api/health", "/login"):
+    if pw and request.url.path not in ("/api/health", "/login") and not request.url.path.startswith("/api/public-video/"):
         if not secrets.compare_digest(request.cookies.get("ac_auth", ""), _token(pw)):
             if request.url.path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
@@ -203,6 +203,121 @@ async def upload_video(file: UploadFile = File(...), title: str = "Untitled"):
     with open(final, "wb") as f: shutil.copyfileobj(file.file, f)
     db.execute("UPDATE videos SET status='ready',file_path=?,updated_at=? WHERE id=?", (final, db.now(), vid))
     return {"id": vid, "status": "ready", "file": final, "size_bytes": os.path.getsize(final)}
+
+
+@app.get("/api/public-video/{name}")
+def public_video(name: str, t: str = ""):
+    name = os.path.basename(name)
+    if not secrets.compare_digest(t, publish.public_token(name)):
+        raise HTTPException(403, "bad token")
+    path = os.path.join(video_mod.OUT, name)
+    if not os.path.exists(path): raise HTTPException(404, "video not found")
+    return FileResponse(path, media_type="video/mp4")
+
+@app.post("/api/manual-upload")
+async def manual_upload(file: UploadFile = File(...), title: str = Form(...),
+                        description: str = Form(""), privacy: str = Form("public"),
+                        platforms: str = Form("youtube,instagram"), tags: str = Form(""),
+                        thumbnail: UploadFile = File(None)):
+    if not (file.filename or "").lower().endswith(".mp4"):
+        raise HTTPException(400, "Sirf .mp4 file chalegi")
+    if privacy not in ("public", "private", "unlisted"): privacy = "private"
+    plats = [p.strip() for p in platforms.split(",") if p.strip() in ("youtube", "instagram")]
+    if not plats: raise HTTPException(400, "Kam se kam ek platform chuno")
+    db.init(); os.makedirs(video_mod.OUT, exist_ok=True)
+    vid = db.execute("INSERT INTO videos(script_id,title,format,status,created_at,updated_at) VALUES(NULL,?,'short','rendering',?,?)",
+                     (title, db.now(), db.now()))
+    final = os.path.join(video_mod.OUT, f"video{vid}.mp4")
+    with open(final, "wb") as f: shutil.copyfileobj(file.file, f)
+    thumb_path = None
+    if thumbnail is not None and thumbnail.filename:
+        ext = os.path.splitext(thumbnail.filename)[1].lower()
+        if ext in (".jpg", ".jpeg", ".png"):
+            thumb_path = os.path.join(video_mod.OUT, f"thumb{vid}{ext}")
+            with open(thumb_path, "wb") as f: shutil.copyfileobj(thumbnail.file, f)
+    db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,updated_at=? WHERE id=?",
+               (final, thumb_path, db.now(), vid))
+    db.set_setting("youtube_privacy", privacy)
+    ids = {}
+    for plat in plats:
+        r = publish.schedule(vid, plat, title, description, db.now(), tags=tags)
+        ids[plat] = r["id"]
+        if r.get("duplicate_prevented"):
+            db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,scheduled_at=? WHERE id=? AND status!='published'",
+                       (db.now(), r["id"]))
+    results = await publish.run_queue()
+    out = {"video_id": vid, "privacy": privacy, "results": []}
+    for plat, sid in ids.items():
+        pub = db.one("SELECT * FROM published WHERE scheduled_id=? ORDER BY id DESC", (sid,))
+        post = db.one("SELECT * FROM scheduled_posts WHERE id=?", (sid,))
+        item = {"platform": plat, "status": (post or {}).get("status"),
+                "url": (pub or {}).get("url"), "error": (post or {}).get("last_error")}
+        if plat == "youtube" and pub and thumb_path:
+            item["thumbnail"] = await publish.set_youtube_thumbnail(pub["external_id"], thumb_path)
+        out["results"].append(item)
+    if out["results"] and all(x["url"] for x in out["results"]):
+        for fp in (final, thumb_path):
+            if fp and os.path.exists(fp): os.remove(fp)
+        db.execute("DELETE FROM videos WHERE id=?", (vid,))
+        out["deleted_from_library"] = True
+    return out
+
+
+class LibraryPostIn(BaseModel):
+    source: str; ref: str; title: str; description: str = ""
+    privacy: str = "public"; platforms: str = "youtube,instagram"; tags: str = ""
+
+@app.get("/api/library")
+async def library():
+    db.init()
+    local = db.rows("SELECT id,title,file_path,thumbnail_path,created_at FROM videos WHERE status='ready' ORDER BY id DESC LIMIT 50")
+    local = [v for v in local if v["file_path"] and os.path.exists(v["file_path"])]
+    d = await drive.list_files()
+    drive_videos = [f for f in d.get("files", []) if f.get("kind") == "video"] if d.get("connected") else []
+    return {"local": local, "drive_connected": bool(d.get("connected")),
+            "drive_error": d.get("error") or d.get("note"), "drive": drive_videos}
+
+@app.post("/api/library/post")
+async def library_post(d: LibraryPostIn):
+    db.init(); os.makedirs(video_mod.OUT, exist_ok=True)
+    if d.privacy not in ("public", "private", "unlisted"): d.privacy = "private"
+    plats = [p.strip() for p in d.platforms.split(",") if p.strip() in ("youtube", "instagram")]
+    if not plats: raise HTTPException(400, "Kam se kam ek platform chuno")
+    if d.source == "drive":
+        vid = db.execute("INSERT INTO videos(script_id,title,format,status,created_at,updated_at) VALUES(NULL,?,'short','rendering',?,?)",
+                         (d.title, db.now(), db.now()))
+        final = os.path.join(video_mod.OUT, f"video{vid}.mp4")
+        try: await drive._download(d.ref, final)
+        except Exception as e:
+            db.execute("DELETE FROM videos WHERE id=?", (vid,)); raise HTTPException(502, f"Drive download fail: {e}")
+        db.execute("UPDATE videos SET status='ready',file_path=?,updated_at=? WHERE id=?", (final, db.now(), vid))
+    else:
+        vid = int(d.ref)
+        v = db.one("SELECT * FROM videos WHERE id=?", (vid,))
+        if not v or not v["file_path"] or not os.path.exists(v["file_path"]):
+            raise HTTPException(404, "Library video nahi mili")
+        final = v["file_path"]
+    db.set_setting("youtube_privacy", d.privacy)
+    ids = {}
+    for plat in plats:
+        r = publish.schedule(vid, plat, d.title, d.description, db.now(), tags=d.tags)
+        ids[plat] = r["id"]
+        if r.get("duplicate_prevented"):
+            db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,scheduled_at=? WHERE id=? AND status!='published'", (db.now(), r["id"]))
+    await publish.run_queue()
+    results = []
+    for plat, sid in ids.items():
+        pub = db.one("SELECT * FROM published WHERE scheduled_id=? ORDER BY id DESC", (sid,))
+        post = db.one("SELECT * FROM scheduled_posts WHERE id=?", (sid,))
+        results.append({"platform": plat, "status": (post or {}).get("status"),
+                        "url": (pub or {}).get("url"), "error": (post or {}).get("last_error")})
+    deleted = False
+    if results and all(x["url"] for x in results):
+        v = db.one("SELECT * FROM videos WHERE id=?", (vid,))
+        for fp in ((v or {}).get("file_path"), (v or {}).get("thumbnail_path")):
+            if fp and os.path.exists(fp): os.remove(fp)
+        db.execute("DELETE FROM videos WHERE id=?", (vid,)); deleted = True
+    return {"video_id": vid, "results": results, "deleted_from_library": deleted}
 
 @app.get("/api/schedule")
 def schedule_list(): return db.rows("SELECT * FROM scheduled_posts ORDER BY scheduled_at DESC LIMIT 100")
