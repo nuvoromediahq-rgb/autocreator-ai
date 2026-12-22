@@ -1,4 +1,4 @@
-import os, asyncio, json, shutil
+import os, asyncio, json, shutil, base64, secrets
 # Load .env if present (simple parser, no extra dependency)
 _env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
 if os.path.exists(_env):
@@ -16,6 +16,23 @@ from .scheduler import loop as scheduler_loop
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 app = FastAPI(title="AutoCreator AI")
+
+@app.middleware("http")
+async def admin_lock(request, call_next):
+    pw = os.environ.get("ADMIN_PASSWORD", "")
+    if pw and request.url.path != "/api/health":
+        auth = request.headers.get("authorization", "")
+        ok = False
+        if auth.startswith("Basic "):
+            try:
+                user, _, given = base64.b64decode(auth[6:]).decode().partition(":")
+                ok = secrets.compare_digest(user, "admin") and secrets.compare_digest(given, pw)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Login required", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="AutoCreator AI"'})
+    return await call_next(request)
 
 @app.on_event("startup")
 async def startup():
