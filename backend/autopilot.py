@@ -356,3 +356,52 @@ async def instagram_analytics():
         posts = media.json().get("data", []) if media.status_code == 200 else []
     posts.sort(key=lambda x: (x.get("like_count") or 0), reverse=True)
     return {"connected": True, "profile": me.json(), "posts": posts}
+
+async def instagram_list_posts():
+    token = await fresh_token("instagram"); acct = _account("instagram")
+    if not token or not acct: return {"connected": False}
+    ig_id = acct.get("account_id"); posts = []; url = f"https://graph.facebook.com/v27.0/{ig_id}/media"
+    params = {"fields": "id,caption,media_type,permalink,timestamp", "limit": 50, "access_token": token}
+    async with httpx.AsyncClient(timeout=60) as c:
+        me = await c.get(f"https://graph.facebook.com/v27.0/{ig_id}", params={"fields": "username,media_count", "access_token": token})
+        profile = me.json() if me.status_code == 200 else {"error": me.text[:200]}
+        while url:
+            r = await c.get(url, params=params); params = None
+            if r.status_code != 200: return {"connected": True, "profile": profile, "error": r.text[:300], "posts": posts}
+            j = r.json(); posts += j.get("data", []); url = (j.get("paging") or {}).get("next")
+    return {"connected": True, "profile": profile, "posts": posts}
+
+async def instagram_delete_old(keep_from_date):
+    """Delete IG posts with IST date < keep_from_date. Verify username first."""
+    info = await instagram_list_posts()
+    if not info.get("connected"): return {"ok": False, "error": "instagram not connected"}
+    username = (info.get("profile") or {}).get("username", "")
+    if username != "nuvoro_files":
+        return {"ok": False, "error": f"account guard: username is {username}, not nuvoro_files", "posts": info.get("posts", [])}
+    token = await fresh_token("instagram")
+    kept, deleted, failed = [], [], []
+    async with httpx.AsyncClient(timeout=60) as c:
+        for p in info.get("posts", []):
+            try:
+                d = datetime.datetime.fromisoformat(str(p.get("timestamp", "")).replace("Z", "+00:00"))
+                ist = (d + datetime.timedelta(hours=5, minutes=30)).date().isoformat()
+            except Exception:
+                ist = ""
+            if ist >= keep_from_date:
+                kept.append({**p, "ist_date": ist}); continue
+            r = await c.delete(f"https://graph.facebook.com/v27.0/{p['id']}", params={"access_token": token})
+            if r.status_code == 200 and r.json().get("success", True):
+                deleted.append({**p, "ist_date": ist})
+            else:
+                failed.append({**p, "ist_date": ist, "error": r.text[:300]})
+    db.log("info", "instagram", f"delete-old keep>={keep_from_date}: deleted={len(deleted)} kept={len(kept)} failed={len(failed)}")
+    return {"ok": not failed, "username": username, "deleted": deleted, "kept": kept, "failed": failed,
+            "deleted_count": len(deleted), "kept_count": len(kept), "failed_count": len(failed)}
+
+async def youtube_delete_video(video_id):
+    token = await fresh_token("youtube")
+    if not token: return {"ok": False, "error": "youtube not connected"}
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.delete("https://www.googleapis.com/youtube/v3/videos",
+                           params={"id": video_id}, headers={"Authorization": f"Bearer {token}"})
+    return {"ok": r.status_code in (200, 204), "status": r.status_code, "error": r.text[:300] if r.status_code not in (200, 204) else ""}

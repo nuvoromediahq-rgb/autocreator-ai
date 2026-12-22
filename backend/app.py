@@ -752,6 +752,16 @@ async def youtube_comments(): return await autopilot.youtube_comments()
 @app.get("/api/instagram/analytics")
 async def instagram_analytics(): return await autopilot.instagram_analytics()
 
+
+@app.get("/api/instagram/posts")
+async def instagram_posts(): return await autopilot.instagram_list_posts()
+
+@app.post("/api/instagram/delete-old")
+async def instagram_delete_old(s: SettingIn): return await autopilot.instagram_delete_old(s.value)
+
+@app.post("/api/youtube/delete-video")
+async def youtube_delete_video(s: SettingIn): return await autopilot.youtube_delete_video(s.value)
+
 @app.get("/api/analytics/youtube")
 async def analytics_youtube(): return await autopilot.youtube_analytics()
 
