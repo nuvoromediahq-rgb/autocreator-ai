@@ -76,9 +76,18 @@ def instagram_auth_url():
     if not cfg:
         raise RuntimeError("INSTAGRAM_CONFIG_ID not set - Unified login "
                            "configuration ID Render Environment me dalo")
+    # instagram_manage_contents = Meta delete-media permission (Dec 2025+).
+    # auth_type=rerequest forces re-asking declined/new permissions on reconnect.
+    # NOTE: with Unified Login the Meta app configuration (config_id) must also
+    # include instagram_manage_contents in the Meta app dashboard, otherwise
+    # Meta ignores it here.
     q = {"client_id": cid, "config_id": cfg,
          "redirect_uri": f"{BASE()}/api/oauth/instagram/callback",
          "response_type": "code", "prompt": "login",
+         "auth_type": "rerequest",
+         "scope": ("instagram_basic,instagram_content_publish,"
+                   "instagram_manage_contents,pages_show_list,"
+                   "pages_read_engagement,business_management"),
          "state": secrets.token_urlsafe(16)}
     return "https://www.facebook.com/dialog/oauth?" + urllib.parse.urlencode(q)
 
