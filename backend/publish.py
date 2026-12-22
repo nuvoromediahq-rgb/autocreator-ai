@@ -152,9 +152,12 @@ async def publish_instagram(post, video):
     fname = os.path.basename(video["file_path"])
     async with httpx.AsyncClient(timeout=120) as c:
         try:
+            # Explicit bright cover frame: without thumb_offset Meta may show a
+            # black placeholder in the profile grid. 1000ms is past any fade-in.
             r = await c.post(f"https://graph.facebook.com/v27.0/{ig_id}/media",
                              data={"media_type": "REELS", "video_url": f"{public_url}/api/public-video/{fname}?t={public_token(fname)}",
                                    "caption": f"{post['title']}\n{post['description'] or ''}",
+                                   "thumb_offset": "1000", "share_to_feed": "true",
                                    "access_token": token})
         except httpx.HTTPError as e:
             raise PublishError(f"Instagram container network error: {e}")
