@@ -1,4 +1,4 @@
-import os, asyncio, json, shutil, base64, secrets
+import os, asyncio, json, shutil, secrets, hashlib, hmac
 # Load .env if present (simple parser, no extra dependency)
 _env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
 if os.path.exists(_env):
@@ -17,23 +17,35 @@ from .scheduler import loop as scheduler_loop
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 app = FastAPI(title="AutoCreator AI")
 
+def _token(pw): return hmac.new(pw.encode(), b"autocreator-login", hashlib.sha256).hexdigest()
+LOGIN_HTML = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<title>AutoCreator AI Login</title>
+<body style="font-family:sans-serif;background:#0b1020;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0">
+<form method=post action=/login style="background:#151b33;padding:32px;border-radius:16px;width:min(90vw,340px)">
+<h2 style="margin:0 0 20px">AutoCreator AI</h2>
+<input name=username placeholder=Username value=admin style="width:100%;padding:12px;margin-bottom:12px;border-radius:8px;border:0;box-sizing:border-box">
+<input name=password type=password placeholder=Password style="width:100%;padding:12px;margin-bottom:16px;border-radius:8px;border:0;box-sizing:border-box">
+<button style="width:100%;padding:12px;border:0;border-radius:8px;background:#f5c518;font-weight:bold">Login</button>
+<p style="color:#f88">{msg}</p></form></body>"""
+@app.get("/login")
+def login_page(): return Response(LOGIN_HTML.format(msg=""), media_type="text/html")
+@app.post("/login")
+async def login_submit(request: Request):
+    form = await request.form(); pw = os.environ.get("ADMIN_PASSWORD", "")
+    if pw and form.get("username") == "admin" and secrets.compare_digest(str(form.get("password","")), pw):
+        r = RedirectResponse("/", status_code=303)
+        r.set_cookie("ac_auth", _token(pw), httponly=True, secure=True, samesite="lax", max_age=2592000)
+        return r
+    return Response(LOGIN_HTML.format(msg="Galat username ya password"), media_type="text/html", status_code=401)
 @app.middleware("http")
 async def admin_lock(request, call_next):
     pw = os.environ.get("ADMIN_PASSWORD", "")
-    if pw and request.url.path != "/api/health":
-        auth = request.headers.get("authorization", "")
-        ok = False
-        if auth.startswith("Basic "):
-            try:
-                user, _, given = base64.b64decode(auth[6:]).decode().partition(":")
-                ok = secrets.compare_digest(user, "admin") and secrets.compare_digest(given, pw)
-            except Exception:
-                ok = False
-        if not ok:
-            return Response("Login required", status_code=401,
-                            headers={"WWW-Authenticate": 'Basic realm="AutoCreator AI"'})
+    if pw and request.url.path not in ("/api/health", "/login"):
+        if not secrets.compare_digest(request.cookies.get("ac_auth", ""), _token(pw)):
+            if request.url.path.startswith("/api/"):
+                return JSONResponse({"error": "login required"}, status_code=401)
+            return RedirectResponse("/login", status_code=303)
     return await call_next(request)
-
 @app.on_event("startup")
 async def startup():
     db.init(); db.log("info", "server", "AutoCreator AI started")
