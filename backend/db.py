@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, platform TEXT UNIQUE
 CREATE TABLE IF NOT EXISTS automation_logs(id INTEGER PRIMARY KEY, level TEXT, task TEXT,
  message TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS publish_ledger(key TEXT PRIMARY KEY, platform TEXT, title TEXT,
+ status TEXT, external_id TEXT, url TEXT, error TEXT, created_at TEXT, updated_at TEXT);
 """
 
 _mongo_db = None
@@ -77,7 +79,10 @@ def init():
     with conn() as c:
         c.executescript(SCHEMA)
         cols = [r[1] for r in c.execute("PRAGMA table_info(scheduled_posts)")]
-        if "tags" not in cols: c.execute("ALTER TABLE scheduled_posts ADD COLUMN tags TEXT")
+        for col in ("tags", "privacy", "file_hash"):
+            if col not in cols: c.execute(f"ALTER TABLE scheduled_posts ADD COLUMN {col} TEXT")
+        vcols = [r[1] for r in c.execute("PRAGMA table_info(videos)")]
+        if "file_hash" not in vcols: c.execute("ALTER TABLE videos ADD COLUMN file_hash TEXT")
 
 def log(level, task, message):
     try:

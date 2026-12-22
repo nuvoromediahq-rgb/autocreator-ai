@@ -217,3 +217,48 @@ def accounts_status():
         out.append(a or {"platform": p, "account_name": None, "status": "disconnected",
                          "oauth_app_configured": configured})
     return out
+
+import time as _time
+_name_cache = {"at": 0}
+
+def _update_name(platform, name):
+    a = _account(platform)
+    if not a or not name or a.get("account_name") == name:
+        return
+    db.execute("UPDATE accounts SET account_name=? WHERE platform=?", (name, platform))
+    m = db.mongo()
+    if m is not None:
+        try: m.accounts.update_one({"_id": platform}, {"$set": {"account_name": name}}, upsert=False)
+        except Exception: pass
+    db.log("info", "oauth", f"{platform} naam live refresh: {name}")
+
+async def refresh_account_names(force=False):
+    """Live naam platform API se lo (rename ke baad stale naam theek ho).
+    10 minute cache, dashboard slow nahi hoga."""
+    if not force and _time.time() - _name_cache["at"] < 600:
+        return accounts_status()
+    _name_cache["at"] = _time.time()
+    try:
+        token = await fresh_token("instagram")
+        acct = _account("instagram") or {}
+        if token and acct.get("account_id"):
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get(f"https://graph.facebook.com/v27.0/{acct['account_id']}",
+                                params={"fields": "username", "access_token": token})
+                if r.status_code == 200 and r.json().get("username"):
+                    _update_name("instagram", "@" + r.json()["username"])
+    except Exception as e:
+        db.log("warn", "oauth", f"instagram naam refresh fail: {e}")
+    try:
+        token = await fresh_token("youtube")
+        if token:
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get("https://www.googleapis.com/youtube/v3/channels",
+                                params={"part": "snippet", "mine": "true"},
+                                headers={"Authorization": f"Bearer {token}"})
+                items = r.json().get("items", []) if r.status_code == 200 else []
+                if items:
+                    _update_name("youtube", (items[0].get("snippet") or {}).get("title", ""))
+    except Exception as e:
+        db.log("warn", "oauth", f"youtube naam refresh fail: {e}")
+    return accounts_status()

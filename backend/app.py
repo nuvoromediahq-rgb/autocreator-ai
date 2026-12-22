@@ -219,6 +219,8 @@ async def manual_upload(file: UploadFile = File(...), title: str = Form(...),
                         description: str = Form(""), privacy: str = Form("public"),
                         platforms: str = Form("youtube,instagram"), tags: str = Form(""),
                         thumbnail: UploadFile = File(None)):
+    """Async publish: file save + queue, turant jawab. Status polling se milega.
+    Same file dobara bhejne par duplicate nahi banta - purana link/status milega."""
     if not (file.filename or "").lower().endswith(".mp4"):
         raise HTTPException(400, "Sirf .mp4 file chalegi")
     if privacy not in ("public", "private", "unlisted"): privacy = "private"
@@ -235,33 +237,23 @@ async def manual_upload(file: UploadFile = File(...), title: str = Form(...),
         if ext in (".jpg", ".jpeg", ".png"):
             thumb_path = os.path.join(video_mod.OUT, f"thumb{vid}{ext}")
             with open(thumb_path, "wb") as f: shutil.copyfileobj(thumbnail.file, f)
-    db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,updated_at=? WHERE id=?",
-               (final, thumb_path, db.now(), vid))
-    db.set_setting("youtube_privacy", privacy)
-    ids = {}
+    fhash = publish.file_hash(final)
+    db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,file_hash=?,updated_at=? WHERE id=?",
+               (final, thumb_path, fhash, db.now(), vid))
+    results = []
     for plat in plats:
-        r = publish.schedule(vid, plat, title, description, db.now(), tags=tags)
-        ids[plat] = r["id"]
-        if r.get("duplicate_prevented"):
-            db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,scheduled_at=? WHERE id=? AND status!='published'",
-                       (db.now(), r["id"]))
-    results = await publish.run_queue()
-    out = {"video_id": vid, "privacy": privacy, "results": []}
-    for plat, sid in ids.items():
-        pub = db.one("SELECT * FROM published WHERE scheduled_id=? ORDER BY id DESC", (sid,))
-        post = db.one("SELECT * FROM scheduled_posts WHERE id=?", (sid,))
-        item = {"platform": plat, "status": (post or {}).get("status"),
-                "url": (pub or {}).get("url"), "error": (post or {}).get("last_error")}
-        if plat == "youtube" and pub and thumb_path:
-            item["thumbnail"] = await publish.set_youtube_thumbnail(pub["external_id"], thumb_path)
-        out["results"].append(item)
-    if out["results"] and all(x["url"] for x in out["results"]):
-        for fp in (final, thumb_path):
-            if fp and os.path.exists(fp): os.remove(fp)
-        db.execute("DELETE FROM videos WHERE id=?", (vid,))
-        out["deleted_from_library"] = True
-    return out
-
+        r = publish.schedule(vid, plat, title, description, db.now(), tags=tags,
+                             privacy=privacy, fhash=fhash)
+        if r.get("duplicate_prevented") and r.get("status") == "failed" and r.get("id"):
+            db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,video_id=?,scheduled_at=? WHERE id=?",
+                       (vid, db.now(), r["id"]))
+            r["status"] = "queued"
+        results.append({"platform": plat, "id": r.get("id"), "status": r.get("status"),
+                        "url": r.get("url"), "duplicate_prevented": bool(r.get("duplicate_prevented"))})
+    asyncio.create_task(publish.run_queue())
+    return JSONResponse({"video_id": vid, "privacy": privacy, "results": results,
+                         "note": "Publish background me chal raha hai - status check karo, dobara upload mat karo"},
+                        status_code=202)
 
 class LibraryPostIn(BaseModel):
     source: str; ref: str; title: str; description: str = ""
@@ -290,34 +282,29 @@ async def library_post(d: LibraryPostIn):
         try: await drive._download(d.ref, final)
         except Exception as e:
             db.execute("DELETE FROM videos WHERE id=?", (vid,)); raise HTTPException(502, f"Drive download fail: {e}")
-        db.execute("UPDATE videos SET status='ready',file_path=?,updated_at=? WHERE id=?", (final, db.now(), vid))
+        fhash = publish.file_hash(final)
+        db.execute("UPDATE videos SET status='ready',file_path=?,file_hash=?,updated_at=? WHERE id=?",
+                   (final, fhash, db.now(), vid))
     else:
         vid = int(d.ref)
         v = db.one("SELECT * FROM videos WHERE id=?", (vid,))
         if not v or not v["file_path"] or not os.path.exists(v["file_path"]):
             raise HTTPException(404, "Library video nahi mili")
-        final = v["file_path"]
-    db.set_setting("youtube_privacy", d.privacy)
-    ids = {}
-    for plat in plats:
-        r = publish.schedule(vid, plat, d.title, d.description, db.now(), tags=d.tags)
-        ids[plat] = r["id"]
-        if r.get("duplicate_prevented"):
-            db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,scheduled_at=? WHERE id=? AND status!='published'", (db.now(), r["id"]))
-    await publish.run_queue()
+        fhash = v.get("file_hash") or publish.file_hash(v["file_path"])
     results = []
-    for plat, sid in ids.items():
-        pub = db.one("SELECT * FROM published WHERE scheduled_id=? ORDER BY id DESC", (sid,))
-        post = db.one("SELECT * FROM scheduled_posts WHERE id=?", (sid,))
-        results.append({"platform": plat, "status": (post or {}).get("status"),
-                        "url": (pub or {}).get("url"), "error": (post or {}).get("last_error")})
-    deleted = False
-    if results and all(x["url"] for x in results):
-        v = db.one("SELECT * FROM videos WHERE id=?", (vid,))
-        for fp in ((v or {}).get("file_path"), (v or {}).get("thumbnail_path")):
-            if fp and os.path.exists(fp): os.remove(fp)
-        db.execute("DELETE FROM videos WHERE id=?", (vid,)); deleted = True
-    return {"video_id": vid, "results": results, "deleted_from_library": deleted}
+    for plat in plats:
+        r = publish.schedule(vid, plat, d.title, d.description, db.now(), tags=d.tags,
+                             privacy=d.privacy, fhash=fhash)
+        if r.get("duplicate_prevented") and r.get("status") == "failed" and r.get("id"):
+            db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,video_id=?,scheduled_at=? WHERE id=?",
+                       (vid, db.now(), r["id"]))
+            r["status"] = "queued"
+        results.append({"platform": plat, "id": r.get("id"), "status": r.get("status"),
+                        "url": r.get("url"), "duplicate_prevented": bool(r.get("duplicate_prevented"))})
+    asyncio.create_task(publish.run_queue())
+    return JSONResponse({"video_id": vid, "results": results,
+                         "note": "Publish background me chal raha hai - status check karo"},
+                        status_code=202)
 
 @app.get("/api/schedule")
 def schedule_list(): return db.rows("SELECT * FROM scheduled_posts ORDER BY scheduled_at DESC LIMIT 100")
@@ -345,7 +332,16 @@ def analytics():
             "note": "Real view/like analytics need the connected account's API; counts above are from your local database."}
 
 @app.get("/api/accounts")
-def accounts(): return oauth.accounts_status()
+async def accounts(): return await oauth.refresh_account_names()
+
+@app.get("/api/publish/status")
+def publish_status(ids: str = ""):
+    id_list = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+    return {"results": publish.status_for(id_list)}
+
+@app.post("/api/publish/resolve/{sid}")
+async def publish_resolve(sid: int):
+    return await publish.resolve_ambiguous(sid)
 
 @app.get("/api/oauth/youtube/start")
 def yt_start():
