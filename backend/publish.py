@@ -5,7 +5,7 @@ The attempt is recorded in a persistent ledger BEFORE the platform call.
 Ambiguous outcomes (timeout/5xx after the request may have landed) are
 verified against the platform's own list and are NEVER auto-retried.
 """
-import os, hashlib, asyncio, hmac, json, re
+import os, hashlib, asyncio, hmac, json, re, subprocess
 import httpx
 from . import db
 from .oauth import get_token, fresh_token, _account
@@ -69,10 +69,34 @@ def ledger_set(key, platform, title, status, external_id=None, url=None, error=N
         db.log("error", "publish", f"ledger mongo write failed: {e}")
     return rec
 
-def idem_key(fhash, platform):
-    return hashlib.sha256(f"{fhash}:{platform}".encode()).hexdigest()
+def idem_key(fhash, platform, account=None):
+    # Account in key: same file CAN go to channel 1 and channel 2,
+    # but never twice to the same account.
+    return hashlib.sha256(f"{fhash}:{account or platform}".encode()).hexdigest()
 
-def schedule(video_id, platform, title, description, when, tags='', privacy=None, fhash=None):
+def ensure_faststart(path):
+    """Move moov atom to front with stream-copy ONLY (no recompression,
+    quality bilkul same). Helps Instagram fetch + instant playback.
+    Original file untouched if anything fails."""
+    try:
+        with open(path, "rb") as fh: head = fh.read(8 * 1024 * 1024)
+        moov, mdat = head.find(b"moov"), head.find(b"mdat")
+        if moov != -1 and (mdat == -1 or moov < mdat):
+            return {"faststart": "already", "recompressed": False}
+        tmp = path + ".faststart.mp4"
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path,
+                            "-c", "copy", "-movflags", "+faststart", tmp],
+                           capture_output=True, timeout=300)
+        if r.returncode == 0 and os.path.getsize(tmp) > 0:
+            os.replace(tmp, path)
+            return {"faststart": "remuxed-stream-copy", "recompressed": False}
+        if os.path.exists(tmp): os.remove(tmp)
+        return {"faststart": "skipped-ffmpeg-fail", "recompressed": False}
+    except Exception as e:
+        return {"faststart": f"skipped: {e}", "recompressed": False}
+
+def schedule(video_id, platform, title, description, when, tags='', privacy=None, fhash=None, account=None):
+    account = account if account in ("youtube", "youtube2", "instagram", "instagram2") else platform
     db.init()
     video = db.one("SELECT * FROM videos WHERE id=?", (video_id,))
     if not fhash and video:
@@ -82,16 +106,16 @@ def schedule(video_id, platform, title, description, when, tags='', privacy=None
             db.execute("UPDATE videos SET file_hash=? WHERE id=?", (fhash, video_id))
     if not fhash:
         fhash = hashlib.sha256(f"video:{video_id}:{title}".encode()).hexdigest()
-    key = idem_key(fhash, platform)
+    key = idem_key(fhash, platform, account)
     led = ledger_get(key)
     if led and led.get("status") in ("published", "publishing", "ambiguous"):
         return {"id": None, "status": led["status"], "url": led.get("url"),
                 "external_id": led.get("external_id"), "duplicate_prevented": True,
                 "idempotency_key": key}
     try:
-        sid = db.execute("""INSERT INTO scheduled_posts(video_id,platform,title,description,scheduled_at,idempotency_key,created_at,tags,privacy,file_hash)
-                            VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                         (video_id, platform, title, description, when, key, db.now(), tags, privacy, fhash))
+        sid = db.execute("""INSERT INTO scheduled_posts(video_id,platform,title,description,scheduled_at,idempotency_key,created_at,tags,privacy,file_hash,account)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                         (video_id, platform, title, description, when, key, db.now(), tags, privacy, fhash, account))
         return {"id": sid, "status": "queued", "idempotency_key": key}
     except Exception:
         existing = db.one("SELECT * FROM scheduled_posts WHERE idempotency_key=?", (key,))
@@ -103,7 +127,7 @@ def schedule(video_id, platform, title, description, when, tags='', privacy=None
         raise
 
 async def publish_youtube(post, video):
-    token = await fresh_token("youtube")
+    token = await fresh_token(post.get("account") or "youtube")
     if not token: raise PublishError("YouTube not connected - connect a new account first")
     privacy = post.get("privacy") or db.get_setting("youtube_privacy", "private")
     if privacy not in ("private", "unlisted", "public"): privacy = "private"
@@ -126,9 +150,15 @@ async def publish_youtube(post, video):
         upload_url = r.headers.get("Location")
         if not upload_url:
             raise PublishError("YouTube upload init: no upload URL returned")
-        with open(video["file_path"], "rb") as f: data = f.read()
+        async def _chunks():
+            # Stream as-is, byte-for-byte: no recompression anywhere.
+            with open(video["file_path"], "rb") as fh:
+                while True:
+                    chunk = fh.read(1024 * 1024)
+                    if not chunk: break
+                    yield chunk
         try:
-            r2 = await c.put(upload_url, content=data, headers={"Content-Type": "video/mp4"})
+            r2 = await c.put(upload_url, content=_chunks(), headers={"Content-Type": "video/mp4"})
         except httpx.HTTPError as e:
             raise PublishError(f"YouTube upload network error (may have landed): {e}", ambiguous=True)
         if r2.status_code >= 500:
@@ -141,12 +171,12 @@ async def publish_youtube(post, video):
     return vid, f"https://youtu.be/{vid}"
 
 async def publish_instagram(post, video):
-    token = await fresh_token("instagram")
+    token = await fresh_token(post.get("account") or "instagram")
     if not token: raise PublishError("Instagram not connected - connect a new Professional account first")
     public_url = (os.environ.get("PUBLIC_VIDEO_BASE_URL") or os.environ.get("APP_BASE_URL", "")).rstrip("/")
     if not public_url:
         raise PublishError("Instagram API needs the video at a PUBLIC https URL. Set APP_BASE_URL to your deployed site URL.")
-    acct = _account("instagram") or {}
+    acct = _account(post.get("account") or "instagram") or {}
     ig_id = acct.get("account_id")
     if not ig_id: raise PublishError("Instagram account id nahi mila - reconnect karo")
     fname = os.path.basename(video["file_path"])
@@ -194,13 +224,13 @@ async def publish_instagram(post, video):
             raise PublishError("Instagram publish response me id nahi (may have landed)", ambiguous=True)
     return mid, f"https://www.instagram.com/reel/{mid}/"
 
-async def verify_existing(platform, title):
+async def verify_existing(platform, title, account=None):
     """Check the platform's own recent list for this exact title.
     Returns (external_id, url) or None. Used after ambiguous errors."""
     want = _norm(title)
     try:
         if platform == "youtube":
-            token = await fresh_token("youtube")
+            token = await fresh_token(account or "youtube")
             if not token: return None
             hdr = {"Authorization": f"Bearer {token}"}
             async with httpx.AsyncClient(timeout=60) as c:
@@ -219,8 +249,8 @@ async def verify_existing(platform, title):
                         vid = (i.get("contentDetails") or {}).get("videoId")
                         if vid: return vid, f"https://youtu.be/{vid}"
         else:
-            token = await fresh_token("instagram")
-            acct = _account("instagram") or {}
+            token = await fresh_token(account or "instagram")
+            acct = _account(account or "instagram") or {}
             ig_id = acct.get("account_id")
             if not token or not ig_id: return None
             async with httpx.AsyncClient(timeout=60) as c:
@@ -283,7 +313,7 @@ async def _run_queue_locked():
         video = db.one("SELECT * FROM videos WHERE id=?", (post["video_id"],))
         if not video or video["status"] != "ready" or not video["file_path"] or not os.path.exists(video["file_path"]):
             results.append({"id": post["id"], "result": "waiting: video not ready"}); continue
-        if not get_token(post["platform"]):
+        if not get_token(post.get("account") or post["platform"]):
             db.execute("UPDATE scheduled_posts SET last_error=? WHERE id=?",
                        (f"{post['platform']} not connected - job stays queued", post["id"]))
             results.append({"id": post["id"], "result": "queued: account not connected"}); continue
@@ -295,7 +325,7 @@ async def _run_queue_locked():
             ext_id, url = await fn(post, video)
             _mark_published(post, ext_id, url)
             if post["platform"] == "youtube" and video.get("thumbnail_path"):
-                await set_youtube_thumbnail(ext_id, video["thumbnail_path"])
+                await set_youtube_thumbnail(ext_id, video["thumbnail_path"], post.get("account"))
             _cleanup_video(post["video_id"])
             db.log("info", "publish", f"Post #{post['id']} published to {post['platform']}: {url}")
             results.append({"id": post["id"], "result": "published", "url": url,
@@ -303,7 +333,7 @@ async def _run_queue_locked():
         except PublishError as e:
             if e.ambiguous:
                 await asyncio.sleep(5)
-                found = await verify_existing(post["platform"], post["title"])
+                found = await verify_existing(post["platform"], post["title"], post.get("account"))
                 if found:
                     _mark_published(post, found[0], found[1])
                     _cleanup_video(post["video_id"])
@@ -332,7 +362,7 @@ async def resolve_ambiguous(sid):
     """Manual check for an ambiguous post: verify on platform, never repost."""
     post = db.one("SELECT * FROM scheduled_posts WHERE id=?", (sid,))
     if not post: return {"ok": False, "error": "post nahi mila"}
-    found = await verify_existing(post["platform"], post["title"])
+    found = await verify_existing(post["platform"], post["title"], post.get("account"))
     if found:
         _mark_published(post, found[0], found[1])
         _cleanup_video(post["video_id"])
@@ -351,8 +381,8 @@ def status_for(ids):
                     "url": (pub or {}).get("url"), "error": post.get("last_error")})
     return out
 
-async def set_youtube_thumbnail(video_id, thumb_path):
-    token = await fresh_token("youtube")
+async def set_youtube_thumbnail(video_id, thumb_path, account=None):
+    token = await fresh_token(account or "youtube")
     if not token:
         return {"ok": False, "error": "YouTube not connected"}
     if not os.path.exists(thumb_path):

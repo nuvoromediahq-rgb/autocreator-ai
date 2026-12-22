@@ -218,6 +218,8 @@ def public_video(name: str, t: str = ""):
 async def manual_upload(file: UploadFile = File(...), title: str = Form(...),
                         description: str = Form(""), privacy: str = Form("public"),
                         platforms: str = Form("youtube,instagram"), tags: str = Form(""),
+                        youtube_account: str = Form("youtube"),
+                        instagram_account: str = Form("instagram"),
                         thumbnail: UploadFile = File(None)):
     """Async publish: file save + queue, turant jawab. Status polling se milega.
     Same file dobara bhejne par duplicate nahi banta - purana link/status milega."""
@@ -237,13 +239,15 @@ async def manual_upload(file: UploadFile = File(...), title: str = Form(...),
         if ext in (".jpg", ".jpeg", ".png"):
             thumb_path = os.path.join(video_mod.OUT, f"thumb{vid}{ext}")
             with open(thumb_path, "wb") as f: shutil.copyfileobj(thumbnail.file, f)
+    quality = await asyncio.to_thread(publish.ensure_faststart, final)
     fhash = publish.file_hash(final)
     db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,file_hash=?,updated_at=? WHERE id=?",
                (final, thumb_path, fhash, db.now(), vid))
+    acct_for = {"youtube": youtube_account, "instagram": instagram_account}
     results = []
     for plat in plats:
         r = publish.schedule(vid, plat, title, description, db.now(), tags=tags,
-                             privacy=privacy, fhash=fhash)
+                             privacy=privacy, fhash=fhash, account=acct_for[plat])
         if r.get("duplicate_prevented") and r.get("status") == "failed" and r.get("id"):
             db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,video_id=?,scheduled_at=? WHERE id=?",
                        (vid, db.now(), r["id"]))
@@ -252,12 +256,14 @@ async def manual_upload(file: UploadFile = File(...), title: str = Form(...),
                         "url": r.get("url"), "duplicate_prevented": bool(r.get("duplicate_prevented"))})
     asyncio.create_task(publish.run_queue())
     return JSONResponse({"video_id": vid, "privacy": privacy, "results": results,
+                         "quality": {**quality, "note": "File as-is gayi, website ne recompress nahi kiya. YouTube/Instagram apne server par khud compress karte hain - 1080p upload par best quality milti hai."},
                          "note": "Publish background me chal raha hai - status check karo, dobara upload mat karo"},
                         status_code=202)
 
 class LibraryPostIn(BaseModel):
     source: str; ref: str; title: str; description: str = ""
     privacy: str = "public"; platforms: str = "youtube,instagram"; tags: str = ""
+    youtube_account: str = "youtube"; instagram_account: str = "instagram"
 
 @app.get("/api/library")
 async def library():
@@ -282,6 +288,7 @@ async def library_post(d: LibraryPostIn):
         try: await drive._download(d.ref, final)
         except Exception as e:
             db.execute("DELETE FROM videos WHERE id=?", (vid,)); raise HTTPException(502, f"Drive download fail: {e}")
+        await asyncio.to_thread(publish.ensure_faststart, final)
         fhash = publish.file_hash(final)
         db.execute("UPDATE videos SET status='ready',file_path=?,file_hash=?,updated_at=? WHERE id=?",
                    (final, fhash, db.now(), vid))
@@ -294,7 +301,8 @@ async def library_post(d: LibraryPostIn):
     results = []
     for plat in plats:
         r = publish.schedule(vid, plat, d.title, d.description, db.now(), tags=d.tags,
-                             privacy=d.privacy, fhash=fhash)
+                             privacy=d.privacy, fhash=fhash,
+                             account=d.youtube_account if plat == "youtube" else d.instagram_account)
         if r.get("duplicate_prevented") and r.get("status") == "failed" and r.get("id"):
             db.execute("UPDATE scheduled_posts SET status='queued',attempts=0,video_id=?,scheduled_at=? WHERE id=?",
                        (vid, db.now(), r["id"]))
@@ -344,30 +352,30 @@ async def publish_resolve(sid: int):
     return await publish.resolve_ambiguous(sid)
 
 @app.get("/api/oauth/youtube/start")
-def yt_start():
-    try: return RedirectResponse(oauth.youtube_auth_url())
+def yt_start(slot: int = 1):
+    try: return RedirectResponse(oauth.youtube_auth_url(slot))
     except RuntimeError as e: raise HTTPException(400, str(e))
 
 @app.get("/api/oauth/youtube/callback")
-async def yt_cb(code: str = "", error: str = ""):
+async def yt_cb(code: str = "", error: str = "", state: str = ""):
     if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
     try:
-        await oauth.youtube_callback(code)
+        await oauth.youtube_callback(code, oauth.slot_from_state(state))
     except Exception as e:
         db.log("error", "oauth", f"youtube callback failed: {e}")
         return RedirectResponse("/?oauth_error=youtube_callback_failed")
     return RedirectResponse("/?connected=youtube")
 
 @app.get("/api/oauth/instagram/start")
-def ig_start():
-    try: return RedirectResponse(oauth.instagram_auth_url())
+def ig_start(slot: int = 1):
+    try: return RedirectResponse(oauth.instagram_auth_url(slot))
     except RuntimeError as e: raise HTTPException(400, str(e))
 
 @app.get("/api/oauth/instagram/callback")
-async def ig_cb(code: str = "", error: str = ""):
+async def ig_cb(code: str = "", error: str = "", state: str = ""):
     if error or not code: return RedirectResponse("/?oauth_error=" + (error or "no_code"))
     try:
-        await oauth.instagram_callback(code)
+        await oauth.instagram_callback(code, oauth.slot_from_state(state))
     except Exception as e:
         db.log("error", "oauth", f"instagram callback failed: {e}")
         return RedirectResponse("/?oauth_error=instagram_callback_failed")
@@ -407,7 +415,7 @@ async def drive_process(d: DriveProcessIn):
 
 @app.post("/api/oauth/{platform}/disconnect")
 async def disconnect(platform: str):
-    if platform not in ("youtube", "instagram"): raise HTTPException(400, "unknown platform")
+    if platform not in oauth.SLOTS: raise HTTPException(400, "unknown platform")
     return await oauth.disconnect(platform)
 
 class SeoIn(BaseModel):
@@ -750,20 +758,30 @@ async def youtube_rename(s: SettingIn):
 async def youtube_comments(): return await autopilot.youtube_comments()
 
 @app.get("/api/instagram/analytics")
-async def instagram_analytics(): return await autopilot.instagram_analytics()
+async def instagram_analytics(account: str = "instagram"):
+    return await autopilot.instagram_analytics(account if account in ("instagram", "instagram2") else "instagram")
 
 
 @app.get("/api/instagram/posts")
-async def instagram_posts(): return await autopilot.instagram_list_posts()
+async def instagram_posts(account: str = "instagram"):
+    return await autopilot.instagram_list_posts(account if account in ("instagram", "instagram2") else "instagram")
 
 @app.post("/api/instagram/delete-old")
 async def instagram_delete_old(s: SettingIn): return await autopilot.instagram_delete_old(s.value)
 
 @app.post("/api/youtube/delete-video")
-async def youtube_delete_video(s: SettingIn): return await autopilot.youtube_delete_video(s.value)
+async def youtube_delete_video(s: SettingIn):
+    acct = s.key if s.key in ("youtube", "youtube2") else "youtube"
+    return await autopilot.youtube_delete_video(s.value, acct)
+
+@app.post("/api/instagram/delete-post")
+async def instagram_delete_post(s: SettingIn):
+    acct = s.key if s.key in ("instagram", "instagram2") else "instagram"
+    return await autopilot.instagram_delete_post(s.value, acct)
 
 @app.get("/api/analytics/youtube")
-async def analytics_youtube(): return await autopilot.youtube_analytics()
+async def analytics_youtube(account: str = "youtube"):
+    return await autopilot.youtube_analytics(account if account in ("youtube", "youtube2") else "youtube")
 
 
 @app.get("/api/report/overall")

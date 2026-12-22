@@ -79,7 +79,7 @@ def init():
     with conn() as c:
         c.executescript(SCHEMA)
         cols = [r[1] for r in c.execute("PRAGMA table_info(scheduled_posts)")]
-        for col in ("tags", "privacy", "file_hash"):
+        for col in ("tags", "privacy", "file_hash", "account"):
             if col not in cols: c.execute(f"ALTER TABLE scheduled_posts ADD COLUMN {col} TEXT")
         vcols = [r[1] for r in c.execute("PRAGMA table_info(videos)")]
         if "file_hash" not in vcols: c.execute("ALTER TABLE videos ADD COLUMN file_hash TEXT")

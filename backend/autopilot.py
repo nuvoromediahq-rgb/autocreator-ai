@@ -231,8 +231,8 @@ async def youtube_rename(name):
             return {"ok": False, "error": u.text[:300]}
     return {"ok": True, "name": name}
 
-async def youtube_analytics():
-    token = await fresh_token("youtube")
+async def youtube_analytics(account="youtube"):
+    token = await fresh_token(account)
     if not token:
         return {"connected": False, "note": "YouTube not connected"}
     hdr = {"Authorization": f"Bearer {token}"}
@@ -335,9 +335,9 @@ async def youtube_comments(limit=30):
     return {"connected": True, "comments": out,
             "replied_total": len(replied)}
 
-async def instagram_analytics():
-    token = await fresh_token("instagram")
-    acct = _account("instagram")
+async def instagram_analytics(account="instagram"):
+    token = await fresh_token(account)
+    acct = _account(account)
     if not token or not acct:
         return {"connected": False,
                 "note": "Instagram connected nahi hai. Account Connections se connect karo."}
@@ -357,8 +357,8 @@ async def instagram_analytics():
     posts.sort(key=lambda x: (x.get("like_count") or 0), reverse=True)
     return {"connected": True, "profile": me.json(), "posts": posts}
 
-async def instagram_list_posts():
-    token = await fresh_token("instagram"); acct = _account("instagram")
+async def instagram_list_posts(account="instagram"):
+    token = await fresh_token(account); acct = _account(account)
     if not token or not acct: return {"connected": False}
     ig_id = acct.get("account_id"); posts = []; url = f"https://graph.facebook.com/v27.0/{ig_id}/media"
     params = {"fields": "id,caption,media_type,permalink,timestamp", "limit": 50, "access_token": token}
@@ -398,10 +398,23 @@ async def instagram_delete_old(keep_from_date):
     return {"ok": not failed, "username": username, "deleted": deleted, "kept": kept, "failed": failed,
             "deleted_count": len(deleted), "kept_count": len(kept), "failed_count": len(failed)}
 
-async def youtube_delete_video(video_id):
-    token = await fresh_token("youtube")
+async def youtube_delete_video(video_id, account="youtube"):
+    token = await fresh_token(account)
     if not token: return {"ok": False, "error": "youtube not connected"}
     async with httpx.AsyncClient(timeout=60) as c:
         r = await c.delete("https://www.googleapis.com/youtube/v3/videos",
                            params={"id": video_id}, headers={"Authorization": f"Bearer {token}"})
     return {"ok": r.status_code in (200, 204), "status": r.status_code, "error": r.text[:300] if r.status_code not in (200, 204) else ""}
+
+async def instagram_delete_post(media_id, account="instagram"):
+    """Delete ONE IG post by id. Meta may refuse without
+    instagram_manage_contents permission - error returned clearly."""
+    token = await fresh_token(account)
+    if not token: return {"ok": False, "error": "instagram not connected"}
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.delete(f"https://graph.facebook.com/v27.0/{media_id}",
+                           params={"access_token": token})
+    ok = r.status_code == 200 and r.json().get("success", True)
+    return {"ok": bool(ok), "status": r.status_code,
+            "error": "" if ok else r.text[:300],
+            "note": "" if ok else "Permission nahi mili to Instagram app se delete karo, ya Accounts me reconnect karke delete permission do."}

@@ -7,7 +7,13 @@ from .crypto_util import encrypt, decrypt
 
 BASE = lambda: os.environ.get("APP_BASE_URL", "http://localhost:8000").rstrip("/")
 
-def youtube_auth_url():
+SLOTS = ("youtube", "youtube2", "instagram", "instagram2", "drive")
+def slot_key(platform, slot=1):
+    return platform if str(slot) in ("1", "") else f"{platform}2"
+def _state(slot): return f"slot{2 if str(slot)=='2' else 1}." + secrets.token_urlsafe(12)
+def slot_from_state(state): return 2 if str(state or "").startswith("slot2.") else 1
+
+def youtube_auth_url(slot=1):
     cid = os.environ.get("GOOGLE_CLIENT_ID", "")
     if not cid: raise RuntimeError("GOOGLE_CLIENT_ID not set - create your own Google Cloud OAuth app (README) and set env vars")
     if not os.environ.get("GOOGLE_CLIENT_SECRET", ""):
@@ -16,10 +22,10 @@ def youtube_auth_url():
          "response_type": "code", "access_type": "offline",
          "scope": "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.force-ssl",
          # Force fresh account selection + consent: never silently reuse an old account
-         "prompt": "select_account consent", "state": secrets.token_urlsafe(16)}
+         "prompt": "select_account consent", "state": _state(slot)}
     return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(q)
 
-async def youtube_callback(code):
+async def youtube_callback(code, slot=1):
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post("https://oauth2.googleapis.com/token", data={
             "code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
@@ -32,8 +38,8 @@ async def youtube_callback(code):
         ch.raise_for_status(); items = ch.json().get("items", [])
         name = items[0]["snippet"]["title"] if items else "YouTube channel"
         cid = items[0]["id"] if items else ""
-    _save("youtube", name, cid, tok["access_token"], tok.get("refresh_token"), tok.get("expires_in", 3600))
-    return {"platform": "youtube", "account_name": name, "account_id": cid, "status": "connected"}
+    _save(slot_key("youtube", slot), name, cid, tok["access_token"], tok.get("refresh_token"), tok.get("expires_in", 3600))
+    return {"platform": slot_key("youtube", slot), "account_name": name, "account_id": cid, "status": "connected"}
 
 def drive_auth_url():
     cid = os.environ.get("GOOGLE_CLIENT_ID", "")
@@ -60,7 +66,7 @@ async def drive_callback(code):
           tok.get("refresh_token"), tok.get("expires_in", 3600))
     return {"platform": "drive", "account_name": email, "status": "connected"}
 
-def instagram_auth_url():
+def instagram_auth_url(slot=1):
     """Instagram API with Unified Login (new Meta apps): Facebook Login for
     Business dialog with config_id. INSTAGRAM_CLIENT_ID = Meta App ID,
     INSTAGRAM_CLIENT_SECRET = Meta App Secret, INSTAGRAM_CONFIG_ID =
@@ -88,10 +94,10 @@ def instagram_auth_url():
          "scope": ("instagram_basic,instagram_content_publish,"
                    "instagram_manage_contents,pages_show_list,"
                    "pages_read_engagement,business_management"),
-         "state": secrets.token_urlsafe(16)}
+         "state": _state(slot)}
     return "https://www.facebook.com/dialog/oauth?" + urllib.parse.urlencode(q)
 
-async def instagram_callback(code):
+async def instagram_callback(code, slot=1):
     async with httpx.AsyncClient(timeout=60) as c:
         r = await c.get("https://graph.facebook.com/v27.0/oauth/access_token",
                         params={"client_id": os.environ["INSTAGRAM_CLIENT_ID"],
@@ -134,9 +140,9 @@ async def instagram_callback(code):
         raise RuntimeError("Instagram account nahi mila - login ke time apna "
                            "Professional Instagram account select karke share karo")
     # Unified-login system-user tokens do not expire
-    _save("instagram", "@" + (username or "instagram"), ig_id, access, None,
+    _save(slot_key("instagram", slot), "@" + (username or "instagram"), ig_id, access, None,
           3650 * 24 * 3600)
-    return {"platform": "instagram", "account_name": "@" + username,
+    return {"platform": slot_key("instagram", slot), "account_name": "@" + username,
             "account_id": ig_id, "status": "connected"}
 
 def _save(platform, name, aid, access, refresh, expires_in=3600):
@@ -186,7 +192,7 @@ async def fresh_token(platform):
         expired = datetime.datetime.fromisoformat(exp) <= now + datetime.timedelta(minutes=2)
     except Exception:
         expired = False
-    if not expired or platform not in ("youtube", "drive") or not a.get("refresh_token_enc"):
+    if not expired or platform not in ("youtube", "youtube2", "drive") or not a.get("refresh_token_enc"):
         return decrypt(a["access_token_enc"]) if a.get("access_token_enc") else None
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post("https://oauth2.googleapis.com/token", data={
@@ -202,7 +208,7 @@ async def fresh_token(platform):
 
 async def disconnect(platform):
     token = get_token(platform)
-    if platform == "youtube" and token:
+    if platform in ("youtube", "youtube2") and token:
         try:
             async with httpx.AsyncClient(timeout=15) as c:
                 await c.post("https://oauth2.googleapis.com/revoke", data={"token": token})
@@ -217,11 +223,11 @@ async def disconnect(platform):
 
 def accounts_status():
     out = []
-    for p in ("youtube", "instagram", "drive"):
+    for p in SLOTS:
         raw = _account(p)
         a = ({k: raw.get(k) for k in ("platform", "account_name", "account_id", "status", "connected_at")}
              if raw else None)
-        prefix = "GOOGLE" if p in ("youtube", "drive") else "INSTAGRAM"
+        prefix = "GOOGLE" if p in ("youtube", "youtube2", "drive") else "INSTAGRAM"
         configured = bool(os.environ.get(f"{prefix}_CLIENT_ID") and os.environ.get(f"{prefix}_CLIENT_SECRET"))
         out.append(a or {"platform": p, "account_name": None, "status": "disconnected",
                          "oauth_app_configured": configured})
@@ -247,27 +253,29 @@ async def refresh_account_names(force=False):
     if not force and _time.time() - _name_cache["at"] < 600:
         return accounts_status()
     _name_cache["at"] = _time.time()
-    try:
-        token = await fresh_token("instagram")
-        acct = _account("instagram") or {}
-        if token and acct.get("account_id"):
-            async with httpx.AsyncClient(timeout=15) as c:
-                r = await c.get(f"https://graph.facebook.com/v27.0/{acct['account_id']}",
-                                params={"fields": "username", "access_token": token})
-                if r.status_code == 200 and r.json().get("username"):
-                    _update_name("instagram", "@" + r.json()["username"])
-    except Exception as e:
-        db.log("warn", "oauth", f"instagram naam refresh fail: {e}")
-    try:
-        token = await fresh_token("youtube")
-        if token:
-            async with httpx.AsyncClient(timeout=15) as c:
-                r = await c.get("https://www.googleapis.com/youtube/v3/channels",
-                                params={"part": "snippet", "mine": "true"},
-                                headers={"Authorization": f"Bearer {token}"})
-                items = r.json().get("items", []) if r.status_code == 200 else []
-                if items:
-                    _update_name("youtube", (items[0].get("snippet") or {}).get("title", ""))
-    except Exception as e:
-        db.log("warn", "oauth", f"youtube naam refresh fail: {e}")
+    for slot in ("instagram", "instagram2"):
+        try:
+            token = await fresh_token(slot)
+            acct = _account(slot) or {}
+            if token and acct.get("account_id"):
+                async with httpx.AsyncClient(timeout=15) as c:
+                    r = await c.get(f"https://graph.facebook.com/v27.0/{acct['account_id']}",
+                                    params={"fields": "username", "access_token": token})
+                    if r.status_code == 200 and r.json().get("username"):
+                        _update_name(slot, "@" + r.json()["username"])
+        except Exception as e:
+            db.log("warn", "oauth", f"{slot} naam refresh fail: {e}")
+    for slot in ("youtube", "youtube2"):
+        try:
+            token = await fresh_token(slot)
+            if token:
+                async with httpx.AsyncClient(timeout=15) as c:
+                    r = await c.get("https://www.googleapis.com/youtube/v3/channels",
+                                    params={"part": "snippet", "mine": "true"},
+                                    headers={"Authorization": f"Bearer {token}"})
+                    items = r.json().get("items", []) if r.status_code == 200 else []
+                    if items:
+                        _update_name(slot, (items[0].get("snippet") or {}).get("title", ""))
+        except Exception as e:
+            db.log("warn", "oauth", f"{slot} naam refresh fail: {e}")
     return accounts_status()

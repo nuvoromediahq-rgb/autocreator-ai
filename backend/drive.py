@@ -101,17 +101,17 @@ def _edit_video(src, title, lang):
     os.makedirs(work, exist_ok=True)
     srt = video_mod.make_srt(script["scenes"], os.path.join(work, "subs.srt"))
     final = os.path.join(video_mod.OUT, f"video{vid}.mp4")
-    vf = ("scale=720:1280:force_original_aspect_ratio=increase,"
-          "crop=720:1280,fps=25,"
+    vf = ("scale=1080:1920:force_original_aspect_ratio=increase,"
+          "crop=1080:1920,fps=30,"
           f"subtitles={srt}:force_style='FontSize=15,PrimaryColour=&Hffffff,Outline=2'")
     has_audio = any(s["codec_type"] == "audio" for s in info["streams"])
     cmd = ["ffmpeg", "-y", "-i", src, "-t", str(trim), "-vf", vf,
-           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart",
            "-threads", "2", "-pix_fmt", "yuv420p"]
-    cmd += ["-c:a", "aac", "-shortest"] if has_audio else ["-an"]
+    cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"] if has_audio else ["-an"]
     cmd.append(final)
     video_mod.run(cmd)
-    thumb = video_mod.make_thumbnail(title, 720, 1280,
+    thumb = video_mod.make_thumbnail(title, 1080, 1920,
                                      os.path.join(video_mod.OUT, f"thumb{vid}.jpg"))
     out_dur = float(video_mod.probe(final)["format"]["duration"])
     db.execute("UPDATE videos SET status='ready',file_path=?,thumbnail_path=?,"
