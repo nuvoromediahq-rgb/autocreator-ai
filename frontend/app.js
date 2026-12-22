@@ -81,6 +81,28 @@ function bindJobs(){
     setTimeout(render,1500);});
 }
 
+const UPLOAD_CARD=`
+    <div class="card" id="manualUploadCard">
+      <h3>📤 Manual Upload — apni MP4 publish karo</h3>
+      <label>Video file (.mp4)</label><input type="file" id="muFile" accept="video/mp4,.mp4">
+      <label>Title</label><input id="muTitle" placeholder="Video title">
+      <label>Description</label><textarea id="muDesc" rows="3" placeholder="Description + hashtags"></textarea>
+      <label>Thumbnail (optional, jpg/png)</label><input type="file" id="muThumb" accept="image/jpeg,image/png">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>Privacy (YouTube)</label><select id="muPrivacy">
+          <option value="public">Public</option><option value="private">Private</option>
+          <option value="unlisted">Unlisted</option></select></div>
+        <div><label>Platforms</label>
+          <label><input type="checkbox" id="muYt" checked> YouTube</label>
+          <label><input type="checkbox" id="muIg" checked> Instagram</label></div>
+      </div>
+      <button class="btn" id="muBtn">🚀 Publish karo</button>
+      <p id="muMsg" class="muted"></p>
+    </div>
+    <div class="card" id="libCard"><h3>📚 Library — Drive + Website videos</h3>
+      <p class="muted">Upar title/description/privacy/platform bharo, phir kisi video par Post dabao. Post hone ke baad video library se delete ho jayegi.</p>
+      <div id="libList"><p class="muted">⏳ Library load ho rahi hai…</p></div></div>
+`;
 async function render(prefill=""){
   $("#pageTitle").textContent=current;
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.s===current));
@@ -182,26 +204,7 @@ async function render(prefill=""){
           ${h.note?`<br>${esc(h.note)}`:""}</p></div></div>`).join("")}</div>`:""}
     </div>
     <h2>🧪 Testing Video</h2>
-    <div class="card" id="manualUploadCard">
-      <h3>📤 Manual Upload — apni MP4 publish karo</h3>
-      <label>Video file (.mp4)</label><input type="file" id="muFile" accept="video/mp4,.mp4">
-      <label>Title</label><input id="muTitle" placeholder="Video title">
-      <label>Description</label><textarea id="muDesc" rows="3" placeholder="Description + hashtags"></textarea>
-      <label>Thumbnail (optional, jpg/png)</label><input type="file" id="muThumb" accept="image/jpeg,image/png">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div><label>Privacy (YouTube)</label><select id="muPrivacy">
-          <option value="public">Public</option><option value="private">Private</option>
-          <option value="unlisted">Unlisted</option></select></div>
-        <div><label>Platforms</label>
-          <label><input type="checkbox" id="muYt" checked> YouTube</label>
-          <label><input type="checkbox" id="muIg" checked> Instagram</label></div>
-      </div>
-      <button class="btn" id="muBtn">🚀 Publish karo</button>
-      <p id="muMsg" class="muted"></p>
-    </div>
-    <div class="card" id="libCard"><h3>📚 Library — Drive + Website videos</h3>
-      <p class="muted">Upar title/description/privacy/platform bharo, phir kisi video par Post dabao. Post hone ke baad video library se delete ho jayegi.</p>
-      <div id="libList"><p class="muted">⏳ Library load ho rahi hai…</p></div></div>
+    ${UPLOAD_CARD}
     <div class="card">
       ${doc.preview&&doc.preview.url?`
       <video controls playsinline preload="metadata" poster="${esc(doc.preview.thumb||"")}?v=${encodeURIComponent(doc.preview.at||"")}"
@@ -348,6 +351,7 @@ async function render(prefill=""){
     c.innerHTML=`<div class="hero"><h2 class="hero-title">✂️ Video Editor / Library</h2>
     <p class="muted">Latest documentary yahin dekho, settings badal kar naya version banao.
     Purani versions history me safe rehti hain. Automation band nahi hoti.</p></div>
+    ${UPLOAD_CARD}
     <div class="card">
       ${doc.preview&&doc.preview.url?`<video controls playsinline preload="metadata"
         poster="${esc(doc.preview.thumb||"")}?v=${encodeURIComponent(doc.preview.at||"")}" src="${esc(doc.preview.url)}?v=${encodeURIComponent(doc.preview.at||"")}"
@@ -397,7 +401,7 @@ async function render(prefill=""){
         ${esc((h.at||"").slice(0,16).replace("T"," "))} · ${esc(h.mode||"")} · ${Math.round(h.duration_sec||0)}s
         ${(h.published||[]).map(x=>x.url?`· <a href="${esc(x.url)}" target="_blank">link ↗</a>`:"").join("")}</p></div>
       </div>`).join("")||`<div class="card">Abhi koi video nahi bani.</div>`}</div>`;
-    $("#muBtn").onclick=async()=>{
+    const muB=$("#muBtn"); if(muB)muB.onclick=async()=>{
       const f=$("#muFile").files[0], msg=$("#muMsg");
       if(!f){msg.textContent="⚠ Pehle MP4 file chuno";return}
       if(!$("#muTitle").value.trim()){msg.textContent="⚠ Title likho";return}
